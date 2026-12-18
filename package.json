@@ -1,0 +1,21 @@
+{
+  "name": "notepad-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "NotePad Studio — Offline-first React 19 + TypeScript + Capacitor Android Monorepo",
+  "scripts": {
+    "dev": "pnpm --filter notepad-web dev",
+    "dev:backend": "pnpm --filter @notepad/backend dev",
+    "build": "pnpm --filter notepad-web build && pnpm --filter @notepad/backend build",
+    "test": "pnpm --recursive --if-present test",
+    "typecheck": "pnpm --recursive --if-present typecheck",
+    "lint": "pnpm --recursive --if-present lint",
+    "android:sync": "pnpm --filter notepad-web build && pnpm --filter notepad-web exec cap sync android",
+    "android:open": "pnpm --filter notepad-web exec cap open android",
+    "android:run": "pnpm android:sync && pnpm --filter notepad-web exec cap run android"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}

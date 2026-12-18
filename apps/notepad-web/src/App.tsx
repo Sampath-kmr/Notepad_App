@@ -1,0 +1,83 @@
+import { Minimize2 } from 'lucide-react';
+import {
+  DocumentsSidebar,
+  EditorCanvas,
+  MenuBar,
+  MobileFoldersDrawer,
+  MobileMeView,
+  MobileNavigation,
+  MobileNotesList,
+  MobileTodoView,
+  Modals,
+  NotepadProvider,
+  StatusBar,
+  TitleBar,
+  useNotepad,
+} from '@notepad/ui';
+
+function StudioShell() {
+  const { state, setDrawerOpen, toggleZenMode } = useNotepad();
+
+  return (
+    <div className={`studio-shell ${state.isDrawerOpen ? 'drawer-is-open' : ''}`}>
+      {/* Mobile Notes Folder Drawer */}
+      <MobileFoldersDrawer />
+
+      {/* Main Content Stage */}
+      <div
+        className={`studio-stage ${state.isDrawerOpen ? 'drawer-peek' : ''}`}
+        onClick={() => {
+          if (state.isDrawerOpen) setDrawerOpen(false);
+        }}
+      >
+        {!state.isZenMode && <TitleBar />}
+        {!state.isZenMode && <MenuBar />}
+
+        {state.isZenMode && (
+          <button
+            type="button"
+            className="zen-exit-pill"
+            onClick={toggleZenMode}
+            title="Exit Zen Mode (F11 / Esc)"
+          >
+            <Minimize2 size={13} /> Exit Zen Mode
+          </button>
+        )}
+
+        <div className="workspace-body">
+          <DocumentsSidebar />
+
+          {state.activeRoute === 'todo' ? (
+            <MobileTodoView />
+          ) : state.activeRoute === 'me' ? (
+            <MobileMeView />
+          ) : (
+            <div className={`mobile-panel-viewport panel-${state.mobilePanel}`}>
+              <div className="mobile-panel-list-layer">
+                <MobileNotesList />
+              </div>
+              <div className="mobile-panel-editor-layer">
+                <EditorCanvas />
+              </div>
+            </div>
+          )}
+        </div>
+
+        <StatusBar />
+        <MobileNavigation />
+      </div>
+
+      <Modals />
+    </div>
+  );
+}
+
+export function App() {
+  return (
+    <NotepadProvider>
+      <StudioShell />
+    </NotepadProvider>
+  );
+}
+
+export default App;

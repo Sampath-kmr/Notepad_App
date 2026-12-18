@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build & Cache outputs
+dist/
+.nx/
+*.tsbuildinfo
+*.log
+
+# Backend local JSON store
+apps/notepad-backend/data/
+
+# Capacitor Android build artifacts
+apps/notepad-web/android/.gradle/
+apps/notepad-web/android/build/
+apps/notepad-web/android/app/build/
+apps/notepad-web/android/capacitor-cordova-android-plugins/
+apps/notepad-web/android/local.properties
+
+# OS / IDE
+.DS_Store
+Thumbs.db
