@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { APP_UPDATES, CURRENT_APP_VERSION } from '@notepad/shared';
 import {
   DocumentsSidebar,
   EditorCanvas,
@@ -367,8 +368,8 @@ describe('@notepad/ui components', () => {
 
     fireEvent.click(bell);
     const dialog = screen.getByRole('dialog', { name: 'App updates' });
-    expect(within(dialog).getByText('v1.1')).toBeTruthy();
-    expect(within(dialog).getByText('New Update · Version 1.1')).toBeTruthy();
+    expect(within(dialog).getByText(`v${CURRENT_APP_VERSION}`)).toBeTruthy();
+    expect(within(dialog).getByText(APP_UPDATES[0].title)).toBeTruthy();
     expect(bell.querySelector('.notif-badge-dot')).toBeNull();
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close notifications' }));

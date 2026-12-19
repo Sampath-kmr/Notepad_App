@@ -1,0 +1,51 @@
+name: Auto Bump App Notification Version
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+jobs:
+  bump-version:
+    if: "!contains(github.event.head_commit.message, '[skip-auto-version]') && github.actor != 'github-actions[bot]'"
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Bump app notification version and release notes
+        run: node scripts/bump-version.mjs
+
+      - name: Commit and push bumped version to main
+        id: commit_bump
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add packages/shared/src/constants/index.ts
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          VERSION=$(node -e "const fs=require('fs');const m=fs.readFileSync('packages/shared/src/constants/index.ts','utf8').match(/CURRENT_APP_VERSION = '([^']+)'/);console.log(m?m[1]:'next')")
+          git commit -m "chore(release): bump app notification to v${VERSION} [skip-auto-version]"
+          git push origin main
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Sync develop with bumped main (best effort)
+        if: steps.commit_bump.outputs.changed == 'true'
+        run: |
+          git fetch origin develop
+          git checkout develop
+          git merge --no-edit origin/main && git push origin develop || echo "Skipped develop sync; please merge main into develop when convenient."
