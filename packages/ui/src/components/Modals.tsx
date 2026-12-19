@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Check, FolderPlus, HelpCircle, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Check, CircleCheck, FolderPlus, HelpCircle, X } from 'lucide-react';
 import type { FolderColor } from '@notepad/core';
 import type { FontFamilyId } from '@notepad/shared';
 import { useNotepad } from '../NotepadProvider';
@@ -42,6 +42,15 @@ export function Modals() {
   const [todoText, setTodoText] = useState('');
   const [todoDue, setTodoDue] = useState('');
   const [todoColor, setTodoColor] = useState<FolderColor>('blue');
+
+  useEffect(() => {
+    if (state.activeModal === 'none') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setModal('none');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [state.activeModal, setModal]);
 
   if (state.activeModal === 'none') return null;
 
@@ -366,7 +375,12 @@ export function Modals() {
           }}
         >
           <div className="modal-header">
-            <h2 className="modal-title">New To-do</h2>
+            <h2 className="modal-title todo-modal-title">
+              <span className="todo-modal-badge" aria-hidden="true">
+                <CircleCheck size={16} />
+              </span>
+              New To-do
+            </h2>
             <button type="button" className="icon-btn" onClick={close} aria-label="Close">
               <X size={16} />
             </button>
@@ -421,7 +435,11 @@ export function Modals() {
             <button type="button" className="btn-secondary" onClick={close}>
               Cancel
             </button>
-            <button type="submit" className="btn-primary">
+            <button
+              type="submit"
+              className="btn-primary"
+              disabled={!todoText.trim()}
+            >
               Add To-do
             </button>
           </div>

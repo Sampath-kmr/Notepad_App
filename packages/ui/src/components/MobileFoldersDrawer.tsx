@@ -73,7 +73,10 @@ export function MobileFoldersDrawer() {
         <button
           type="button"
           className="drawer-header-btn"
-          onClick={() => newTab()}
+          onClick={() => {
+            setDrawerOpen(false);
+            newTab();
+          }}
           aria-label="Compose new note"
           title="New Note"
         >
@@ -207,6 +210,11 @@ export function MobileFoldersDrawer() {
               </div>
             );
           })}
+        </div>
+
+        <div className="drawer-end-notice" role="status" aria-live="polite">
+          <span className="drawer-end-dot" aria-hidden="true" />
+          <span>there is no more to scroll to down</span>
         </div>
       </div>
     </aside>
