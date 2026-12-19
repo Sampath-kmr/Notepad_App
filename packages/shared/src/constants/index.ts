@@ -17,9 +17,17 @@ export interface AppUpdateNote {
  * and prepend the matching release note entry to APP_UPDATES so the unread red dot
  * notifies users once per deployment until clicked.
  */
-export const CURRENT_APP_VERSION = '1.2';
+export const CURRENT_APP_VERSION = '1.3';
 
 export const APP_UPDATES: AppUpdateNote[] = [
+  {
+    version: '1.3',
+    title: 'New Update · Version 1.3',
+    summary: 'Develop.',
+    highlights: [
+      'Animation-add-option',
+    ],
+  },
   {
     version: '1.2',
     title: 'New Update · Version 1.2',
