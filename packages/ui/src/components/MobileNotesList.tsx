@@ -1,23 +1,33 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
+  Bell,
   Check,
   CheckCheck,
-  ListFilter,
   Pin,
   Plus,
   Search,
+  Sparkles,
   StickyNote,
   Trash2,
   X,
 } from 'lucide-react';
 import { filterDocumentsByFolder, isTabDirty } from '@notepad/core';
+import { APP_UPDATES, CURRENT_APP_VERSION } from '@notepad/shared';
 import { useNotepad } from '../NotepadProvider';
 import { FolderBadgeIcon } from './MobileFoldersDrawer';
+import { PullToRefresh } from './PullToRefresh';
 
-type SortMode = 'pinned' | 'newest' | 'title';
-
+const SEEN_UPDATE_KEY = 'notepad_seen_update_version';
 const LONG_PRESS_MS = 420;
 const MOVE_CANCEL_PX = 10;
+
+function readSeenUpdateVersion(): string | null {
+  try {
+    return window.localStorage.getItem(SEEN_UPDATE_KEY);
+  } catch {
+    return null;
+  }
+}
 
 function formatNoteDate(ts: number): string {
   const d = new Date(ts);
@@ -35,14 +45,20 @@ export function MobileNotesList() {
     togglePinTab,
     setDrawerOpen,
     showToast,
+    refreshWorkspace,
+    registerOverlayBackHandler,
   } = useNotepad();
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [sortMode, setSortMode] = useState<SortMode>('pinned');
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [hasUnreadUpdate, setHasUnreadUpdate] = useState(
+    () => readSeenUpdateVersion() !== CURRENT_APP_VERSION,
+  );
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [removingIds, setRemovingIds] = useState<string[]>([]);
 
+  const notifAnchorRef = useRef<HTMLDivElement | null>(null);
   const pressTimerRef = useRef<number | null>(null);
   const pressOriginRef = useRef<{ x: number; y: number } | null>(null);
   const longPressTriggeredRef = useRef(false);
@@ -73,25 +89,40 @@ export function MobileNotesList() {
       : scoped;
 
     return filtered.slice().sort((a, b) => {
-      if (sortMode === 'title') {
-        return a.title.localeCompare(b.title);
-      }
-      if (sortMode === 'pinned' && a.pinned !== b.pinned) {
+      if (a.pinned !== b.pinned) {
         return a.pinned ? -1 : 1;
       }
       return b.updatedAt - a.updatedAt;
     });
-  }, [query, sortMode, state.folders, state.selectedFolder, state.tabs]);
+  }, [query, state.folders, state.selectedFolder, state.tabs]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && selectionMode) {
-        setSelectedIds([]);
-      }
+      if (e.key !== 'Escape') return;
+      if (notifOpen) setNotifOpen(false);
+      else if (selectionMode) setSelectedIds([]);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectionMode]);
+  }, [notifOpen, selectionMode]);
+
+  useEffect(() => {
+    if (!notifOpen) return;
+    const unregisterBack = registerOverlayBackHandler(() => {
+      setNotifOpen(false);
+      return true;
+    });
+    const onOutside = (e: MouseEvent) => {
+      if (notifAnchorRef.current && !notifAnchorRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => {
+      unregisterBack();
+      document.removeEventListener('mousedown', onOutside);
+    };
+  }, [notifOpen, registerOverlayBackHandler]);
 
   useEffect(() => {
     return () => {
@@ -171,17 +202,33 @@ export function MobileNotesList() {
     }, 230);
   };
 
-  const cycleSort = () => {
-    const next: SortMode =
-      sortMode === 'pinned' ? 'newest' : sortMode === 'newest' ? 'title' : 'pinned';
-    setSortMode(next);
-    const label =
-      next === 'pinned' ? 'Pinned first' : next === 'newest' ? 'Newest first' : 'Title A–Z';
-    showToast(`Sorted: ${label}`);
+  const toggleNotifications = () => {
+    setNotifOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setHasUnreadUpdate(false);
+        try {
+          window.localStorage.setItem(SEEN_UPDATE_KEY, CURRENT_APP_VERSION);
+        } catch {
+          // Ignore storage write errors in restricted contexts
+        }
+      }
+      return next;
+    });
   };
 
   return (
-    <section className="mobile-notes-list-view" aria-label="Notes list">
+    <PullToRefresh
+      className="mobile-notes-list-view"
+      ariaLabel="Notes list"
+      scrollSelector=".list-cards-scroll"
+      disabled={selectionMode || notifOpen}
+      refreshLabel="Refreshing notes..."
+      onRefresh={async () => {
+        await refreshWorkspace();
+        showToast('Notes refreshed');
+      }}
+    >
       {selectionMode ? (
         <header className="vivo-header selection-header" aria-label="Selection actions">
           <div className="selection-header-left">
@@ -250,6 +297,7 @@ export function MobileNotesList() {
               type="button"
               className={`vivo-icon-btn ${searchOpen ? 'active' : ''}`}
               onClick={() => {
+                setNotifOpen(false);
                 setSearchOpen((prev) => !prev);
                 if (searchOpen) setQuery('');
               }}
@@ -258,15 +306,67 @@ export function MobileNotesList() {
             >
               {searchOpen ? <X size={20} /> : <Search size={21} />}
             </button>
-            <button
-              type="button"
-              className="vivo-icon-btn"
-              onClick={cycleSort}
-              aria-label="Sort notes"
-              title="Sort notes"
-            >
-              <ListFilter size={21} />
-            </button>
+
+            <div className="notif-anchor" ref={notifAnchorRef}>
+              <button
+                type="button"
+                className={`vivo-icon-btn notif-trigger-btn ${notifOpen ? 'active' : ''}`}
+                onClick={toggleNotifications}
+                aria-label={hasUnreadUpdate ? 'Notifications (new update available)' : 'Notifications'}
+                aria-haspopup="dialog"
+                aria-expanded={notifOpen}
+                title={`Updates (v${CURRENT_APP_VERSION})`}
+              >
+                <Bell size={21} />
+                {hasUnreadUpdate && (
+                  <span className="notif-badge-dot" aria-hidden="true" />
+                )}
+              </button>
+
+              {notifOpen && (
+                <div
+                  className="notif-popover"
+                  role="dialog"
+                  aria-label="App updates"
+                >
+                  <div className="notif-popover-head">
+                    <div className="notif-popover-title-row">
+                      <Sparkles size={14} className="notif-popover-spark" aria-hidden="true" />
+                      <span className="notif-popover-heading">Notifications</span>
+                      <span className="notif-version-pill">v{CURRENT_APP_VERSION}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="notif-close-btn"
+                      onClick={() => setNotifOpen(false)}
+                      aria-label="Close notifications"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+
+                  <div className="notif-list">
+                    {APP_UPDATES.map((item, idx) => (
+                      <article
+                        key={item.version}
+                        className={`notif-card ${idx === 0 ? 'latest' : ''}`}
+                      >
+                        <div className="notif-card-top">
+                          <span className="notif-card-title">{item.title}</span>
+                          {idx === 0 && <span className="notif-new-tag">New</span>}
+                        </div>
+                        <p className="notif-card-summary">{item.summary}</p>
+                        <ul className="notif-card-points">
+                          {item.highlights.map((point) => (
+                            <li key={point}>{point}</li>
+                          ))}
+                        </ul>
+                      </article>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </header>
       )}
@@ -404,6 +504,6 @@ export function MobileNotesList() {
       >
         <Plus size={26} strokeWidth={2.4} />
       </button>
-    </section>
+    </PullToRefresh>
   );
 }

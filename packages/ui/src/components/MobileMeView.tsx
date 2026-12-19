@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { FontFamilyId } from '@notepad/shared';
 import { useNotepad } from '../NotepadProvider';
+import { PullToRefresh } from './PullToRefresh';
 import { ThemeSelector } from './ThemeSelector';
 
 const PROFILE_NAME_KEY = 'notepad_profile_name';
@@ -48,6 +49,7 @@ export function MobileMeView() {
     setModal,
     showToast,
     registerOverlayBackHandler,
+    refreshWorkspace,
   } = useNotepad();
 
   const [profileName, setProfileName] = useState<string>(readStoredProfileName);
@@ -130,7 +132,18 @@ export function MobileMeView() {
   const greeting = getTimeGreeting(new Date().getHours());
 
   return (
-    <section className="mobile-subscreen me-subscreen" aria-label="Me and Preferences">
+    <PullToRefresh
+      className="mobile-subscreen me-subscreen"
+      ariaLabel="Me and Preferences"
+      scrollSelector=".me-scroll"
+      disabled={editOpen}
+      refreshLabel="Refreshing profile..."
+      onRefresh={async () => {
+        await refreshWorkspace();
+        setProfileName(readStoredProfileName());
+        showToast('Workspace refreshed');
+      }}
+    >
       <header className="vivo-subscreen-header me-header" inert={editOpen || undefined}>
         <div className="me-header-top">
           <div className="me-header-identity">
@@ -407,6 +420,6 @@ export function MobileMeView() {
           </form>
         </div>
       )}
-    </section>
+    </PullToRefresh>
   );
 }

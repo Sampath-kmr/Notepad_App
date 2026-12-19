@@ -5,19 +5,23 @@ type LaunchPhase = 'showing' | 'leaving' | 'done';
 export interface AppLaunchLoaderProps {
   holdMs?: number;
   fadeMs?: number;
+  onFinish?: () => void;
 }
 
-export function AppLaunchLoader({ holdMs = 950, fadeMs = 340 }: AppLaunchLoaderProps) {
+export function AppLaunchLoader({ holdMs = 950, fadeMs = 340, onFinish }: AppLaunchLoaderProps) {
   const [phase, setPhase] = useState<LaunchPhase>('showing');
 
   useEffect(() => {
     const leaveTimer = window.setTimeout(() => setPhase('leaving'), holdMs);
-    const doneTimer = window.setTimeout(() => setPhase('done'), holdMs + fadeMs);
+    const doneTimer = window.setTimeout(() => {
+      setPhase('done');
+      onFinish?.();
+    }, holdMs + fadeMs);
     return () => {
       window.clearTimeout(leaveTimer);
       window.clearTimeout(doneTimer);
     };
-  }, [holdMs, fadeMs]);
+  }, [holdMs, fadeMs, onFinish]);
 
   if (phase === 'done') return null;
 

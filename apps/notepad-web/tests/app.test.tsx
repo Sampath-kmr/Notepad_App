@@ -25,7 +25,7 @@ describe('notepad-web app integration', () => {
     expect(screen.getByText(/3 words/i)).toBeTruthy();
   });
 
-  it('displays the Notes loading splash on app entry and clears it after launch', async () => {
+  it('displays the Notes loading splash on app entry, slides in Welcome back, and dismisses after 3 seconds', async () => {
     vi.useFakeTimers();
     render(<App />);
 
@@ -36,8 +36,17 @@ describe('notepad-web app integration', () => {
     act(() => {
       vi.advanceTimersByTime(1350);
     });
-    vi.useRealTimers();
 
     expect(screen.queryByRole('status', { name: 'Notes loading' })).toBeNull();
+    const welcome = screen.getByRole('status', { name: 'Welcome back notification' });
+    expect(welcome).toBeTruthy();
+    expect(within(welcome).getByText('Welcome back')).toBeTruthy();
+
+    act(() => {
+      vi.advanceTimersByTime(3450);
+    });
+    vi.useRealTimers();
+
+    expect(screen.queryByRole('status', { name: 'Welcome back notification' })).toBeNull();
   });
 });

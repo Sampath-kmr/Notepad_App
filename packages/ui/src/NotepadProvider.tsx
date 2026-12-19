@@ -83,6 +83,7 @@ interface NotepadContextValue {
   showToast: (msg: string) => void;
   focusEditor: (selectionStart?: number, selectionEnd?: number) => void;
   registerOverlayBackHandler: (handler: () => boolean) => () => void;
+  refreshWorkspace: () => Promise<void>;
 }
 
 const NotepadContext = createContext<NotepadContextValue | null>(null);
@@ -258,6 +259,22 @@ export function NotepadProvider({ children }: { children: React.ReactNode }) {
       dispatch({ type: 'SET_STATUS_MESSAGE', message: null });
     }, 2400);
   }, []);
+
+  const refreshWorkspace = useCallback(async () => {
+    const ws = await useCases.loadWorkspace();
+    const hasUnsavedTabs = state.tabs.some((tab) => isTabDirty(tab));
+    if (!hasUnsavedTabs) {
+      dispatch({
+        type: 'HYDRATE_WORKSPACE',
+        tabs: ws.tabs,
+        folders: ws.folders,
+        activeTabId: ws.tabs.some((t) => t.id === state.activeTabId)
+          ? state.activeTabId
+          : ws.activeTabId,
+        settings: ws.settings ?? undefined,
+      });
+    }
+  }, [state.activeTabId, state.tabs, useCases]);
 
   const focusEditor = useCallback((selectionStart?: number, selectionEnd?: number) => {
     window.requestAnimationFrame(() => {
@@ -636,6 +653,7 @@ export function NotepadProvider({ children }: { children: React.ReactNode }) {
       showToast,
       focusEditor,
       registerOverlayBackHandler,
+      refreshWorkspace,
     }),
     [
       state,
@@ -680,6 +698,7 @@ export function NotepadProvider({ children }: { children: React.ReactNode }) {
       showToast,
       focusEditor,
       registerOverlayBackHandler,
+      refreshWorkspace,
     ],
   );
 
