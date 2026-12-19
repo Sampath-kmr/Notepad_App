@@ -48,6 +48,7 @@ interface NotepadContextValue {
   saveFile: (exportToDevice?: boolean, forceSaveAs?: boolean) => Promise<void>;
   shareActiveDocument: () => Promise<void>;
   closeTab: (tabId: string) => void;
+  deleteTabs: (tabIds: string[]) => void;
   switchTab: (tabId: string) => void;
   renameTab: (tabId: string, title: string) => void;
   togglePinTab: (tabId: string) => void;
@@ -297,6 +298,18 @@ export function NotepadProvider({ children }: { children: React.ReactNode }) {
       dispatch({ type: 'CLOSE_TAB', tabId });
     },
     [state.tabs, useCases],
+  );
+
+  const deleteTabs = useCallback(
+    (tabIds: string[]) => {
+      if (tabIds.length === 0) return;
+      for (const id of tabIds) {
+        void useCases.deleteDocument(id);
+        dispatch({ type: 'CLOSE_TAB', tabId: id });
+      }
+      showToast(`Deleted ${tabIds.length} ${tabIds.length === 1 ? 'note' : 'notes'}`);
+    },
+    [showToast, useCases],
   );
 
   const switchTab = useCallback(
@@ -575,6 +588,7 @@ export function NotepadProvider({ children }: { children: React.ReactNode }) {
       saveFile,
       shareActiveDocument,
       closeTab,
+      deleteTabs,
       switchTab,
       renameTab,
       togglePinTab,
@@ -617,6 +631,7 @@ export function NotepadProvider({ children }: { children: React.ReactNode }) {
       saveFile,
       shareActiveDocument,
       closeTab,
+      deleteTabs,
       switchTab,
       renameTab,
       togglePinTab,

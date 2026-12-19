@@ -536,7 +536,7 @@ body,
   width: 100%;
   padding: 15px 16px;
   border-radius: 16px;
-  border: none;
+  border: 2px solid transparent;
   text-align: left;
   font-family: inherit;
   color: #1f2329;
@@ -544,11 +544,145 @@ body,
   flex-direction: column;
   gap: 6px;
   cursor: pointer;
-  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms ease;
+  user-select: none;
+  -webkit-touch-callout: none;
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease,
+    box-shadow 200ms ease,
+    opacity 220ms ease,
+    max-height 230ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding 230ms cubic-bezier(0.22, 1, 0.36, 1);
+  max-height: 180px;
+  overflow: hidden;
 }
 
 .pastel-note-card:active {
-  transform: scale(0.985);
+  transform: scale(0.975);
+}
+
+.pastel-note-card.multi-selected {
+  border-color: var(--accent);
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.16);
+  transform: scale(0.988);
+}
+
+.pastel-note-card.removing {
+  opacity: 0;
+  transform: translate3d(32px, 0, 0) scale(0.94);
+  max-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  margin-bottom: -12px;
+  pointer-events: none;
+}
+
+/* Long-press Selection Header & Checkmark */
+.selection-header {
+  animation: selectionBarIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes selectionBarIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.selection-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.selection-count-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.selection-delete-top {
+  color: #dc2626 !important;
+}
+
+.select-check-circle {
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  border: 2px solid rgba(60, 72, 92, 0.32);
+  background: rgba(255, 255, 255, 0.65);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background-color 180ms ease, border-color 180ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: checkPopIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.select-check-circle.checked {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+  transform: scale(1.06);
+}
+
+@keyframes checkPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.selection-delete-dock {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 18px;
+  z-index: 16;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(0, 26px, 0) scale(0.95);
+  transition:
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease;
+}
+
+.selection-delete-dock.visible {
+  pointer-events: auto;
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.selection-delete-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 22px;
+  border-radius: 999px;
+  border: none;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 14.5px;
+  font-weight: 600;
+  font-family: inherit;
+  box-shadow: 0 10px 26px rgba(220, 38, 38, 0.34);
+  cursor: pointer;
+  transition: transform 140ms ease, background-color 140ms ease;
+}
+
+.selection-delete-pill:active {
+  transform: scale(0.94);
 }
 
 .pastel-note-card.tone-yellow {
@@ -663,7 +797,16 @@ body,
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.mobile-fab.fab-hidden {
+  opacity: 0;
+  transform: scale(0.68) translateY(14px);
+  pointer-events: none;
 }
 
 .mobile-fab:hover {
@@ -1549,6 +1692,20 @@ body,
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.me-scroll {
+  padding-bottom: 14px;
+}
+
+.me-footer-note {
+  margin: auto 0 0;
+  padding: 16px 0 2px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  letter-spacing: 0.01em;
 }
 
 .editor-pane {

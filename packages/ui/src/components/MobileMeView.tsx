@@ -106,6 +106,8 @@ export function MobileMeView() {
             Reset
           </button>
         </div>
+
+        <p className="me-footer-note">Thank you for using this app</p>
       </div>
     </section>
   );
