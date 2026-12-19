@@ -364,12 +364,12 @@ export function MobileTodoView() {
 
       <button
         type="button"
-        className="mobile-fab todo-fab-anim"
+        className={`mobile-fab todo-fab-anim ${pendingDelete ? 'fab-hidden' : ''}`}
         onClick={() => setModal('new-todo')}
         aria-label="Add task"
         title="Add To-do"
       >
-        <Plus size={26} strokeWidth={2.2} />
+        <Plus size={26} strokeWidth={2.4} />
       </button>
     </PullToRefresh>
   );
