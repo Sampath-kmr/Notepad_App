@@ -84,7 +84,9 @@ describe('@notepad/ui components', () => {
 
     fireEvent.click(screen.getByLabelText('Back to notes'));
     fireEvent.click(screen.getByRole('button', { name: 'To-do' }));
-    fireEvent.click(screen.getByLabelText('Add task'));
+    const addTaskButton = screen.getByLabelText('Add task');
+    expect(addTaskButton.className).toContain('todo-fab-anim');
+    fireEvent.click(addTaskButton);
     const todoInput = screen.getByPlaceholderText(/What needs to be done/i);
     fireEvent.change(todoInput, { target: { value: 'Ship APK' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add To-do' }));
