@@ -146,4 +146,51 @@ describe('@notepad/ui components', () => {
 
     expect(within(notesList).queryByRole('button', { name: /PASSPORT/i })).toBeNull();
   });
+
+  it('opens To-do sort popover and delete confirmation popup with toast feedback', async () => {
+    render(
+      <NotepadProvider>
+        <TestShell />
+      </NotepadProvider>,
+    );
+    await screen.findByLabelText('Open Notes Folders');
+
+    fireEvent.click(screen.getByRole('button', { name: 'To-do' }));
+    const todoSection = screen.getByLabelText('To-do list');
+
+    // Sort popover popup
+    fireEvent.click(screen.getByLabelText('Sort to-dos'));
+    expect(screen.getByRole('menu', { name: 'Sort options' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Alphabetical/i }));
+    expect(screen.queryByRole('menu', { name: 'Sort options' })).toBeNull();
+    expect(within(todoSection).getByRole('status').textContent).toContain('Sorted: A–Z');
+
+    // Delete confirmation popup — cancel first
+    const deleteTrigger = screen.getByLabelText('Delete Review mobile Notes UI layout');
+    fireEvent.click(deleteTrigger);
+    expect(screen.getByRole('alertdialog', { name: /Delete to-do\?/i })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByText('Review mobile Notes UI layout')).toBeTruthy();
+
+    // Confirm delete triggers animated removal and toast
+    vi.useFakeTimers();
+    fireEvent.click(deleteTrigger);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    act(() => {
+      vi.advanceTimersByTime(260);
+    });
+    vi.useRealTimers();
+
+    expect(screen.queryByText('Review mobile Notes UI layout')).toBeNull();
+    expect(within(todoSection).getByRole('status').textContent).toContain('Task deleted');
+
+    // Restore a completed task — only the bottom toast is marked red; card content stays unchanged
+    fireEvent.click(screen.getByLabelText('Mark Setup SQLite offline database incomplete'));
+    const restoredToast = within(todoSection).getByRole('status');
+    expect(restoredToast.textContent).toContain('Task restored');
+    expect(restoredToast.className).toContain('tone-restored');
+    expect(within(todoSection).getByText('Setup SQLite offline database').className).not.toContain('restored');
+    expect(within(todoSection).queryByText('Restored')).toBeNull();
+  });
 });
