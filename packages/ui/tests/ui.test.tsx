@@ -110,6 +110,7 @@ describe('@notepad/ui components', () => {
     expect(screen.getByText('My folders')).toBeTruthy();
     expect(screen.getAllByText('Uncategorized').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Countries')).toBeTruthy();
+    expect(screen.getByText('there is no more to scroll to down')).toBeTruthy();
 
     fireEvent.click(screen.getByLabelText('Create new folder'));
     const input = screen.getByPlaceholderText(/Enter folder name/i);
@@ -260,5 +261,42 @@ describe('@notepad/ui components', () => {
     expect(restoredToast.className).toContain('tone-restored');
     expect(within(todoSection).getByText('Setup SQLite offline database').className).not.toContain('restored');
     expect(within(todoSection).queryByText('Restored')).toBeNull();
+  });
+
+  it('shows date above note name, removes arrow indicator, and pins any note to the top', async () => {
+    render(
+      <NotepadProvider>
+        <TestShell />
+      </NotepadProvider>,
+    );
+    await screen.findByLabelText('Open Notes Folders');
+
+    const notesList = screen.getByLabelText('Notes list');
+    const pinButtons = within(notesList).getAllByRole('button', { name: /^(Pin|Unpin) note$/ });
+    expect(pinButtons.length).toBeGreaterThanOrEqual(5);
+
+    const welcomeCard = within(notesList).getByRole('button', { name: /Welcome\.txt/i });
+    const datePill = welcomeCard.querySelector('.pastel-date-pill');
+    const titleEl = welcomeCard.querySelector('.pastel-card-title');
+    expect(datePill && titleEl).toBeTruthy();
+    expect(
+      datePill!.compareDocumentPosition(titleEl!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    const welcomePinBtn = within(welcomeCard).getByRole('button', { name: 'Unpin note' });
+    fireEvent.click(welcomePinBtn);
+    const unpinnedBtn = within(welcomeCard).getByRole('button', { name: 'Pin note' });
+    expect(unpinnedBtn.className).not.toContain('pinned');
+    expect(unpinnedBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(welcomeCard.className).not.toContain('is-pinned');
+    expect(welcomeCard.querySelector('.pastel-pin-tag')).toBeNull();
+
+    // Re-pinning keeps us on the list and pins Welcome.txt to the top
+    fireEvent.click(unpinnedBtn);
+    const cardsAfter = notesList.querySelectorAll('.pastel-note-card');
+    expect(cardsAfter[0].textContent).toContain('Welcome.txt');
+    const repinnedBtn = within(cardsAfter[0] as HTMLElement).getByRole('button', { name: 'Unpin note' });
+    expect(repinnedBtn.className).toContain('pinned');
+    expect(cardsAfter[0].className).toContain('is-pinned');
   });
 });
