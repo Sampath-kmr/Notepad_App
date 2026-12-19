@@ -12,6 +12,7 @@ import {
   Modals,
   NotepadProvider,
   StatusBar,
+  TabTransitionOverlay,
   TitleBar,
   useNotepad,
 } from '../src/index';
@@ -35,6 +36,7 @@ function TestShell() {
             <EditorCanvas />
           </>
         )}
+        <TabTransitionOverlay />
       </div>
       <StatusBar />
       <MobileNavigation />
@@ -145,6 +147,72 @@ describe('@notepad/ui components', () => {
     vi.useRealTimers();
 
     expect(within(notesList).queryByRole('button', { name: /PASSPORT/i })).toBeNull();
+  });
+
+  it('displays NotePad loading state when switching mobile tabs', async () => {
+    render(
+      <NotepadProvider>
+        <TestShell />
+      </NotepadProvider>,
+    );
+    await screen.findByLabelText('Open Notes Folders');
+
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: 'Me' }));
+
+    const loader = screen.getByRole('status', { name: 'NotePad loading' });
+    expect(loader).toBeTruthy();
+    expect(within(loader).getByText('NotePad')).toBeTruthy();
+    expect(within(loader).getByText('Loading...')).toBeTruthy();
+
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    vi.useRealTimers();
+
+    expect(screen.queryByRole('status', { name: 'NotePad loading' })).toBeNull();
+  });
+
+  it('renames the profile name, restores focus, traps Tab focus, and keeps sheet open on storage error', async () => {
+    render(
+      <NotepadProvider>
+        <TestShell />
+      </NotepadProvider>,
+    );
+    await screen.findByLabelText('Open Notes Folders');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Me' }));
+    expect(screen.getByRole('heading', { name: 'Comeon' })).toBeTruthy();
+
+    const editBtn = screen.getByRole('button', { name: 'Edit profile name' });
+    fireEvent.click(editBtn);
+    const dialog = screen.getByRole('dialog', { name: 'Rename profile' });
+    const closeBtn = within(dialog).getByRole('button', { name: 'Close rename popup' });
+    const saveBtn = within(dialog).getByRole('button', { name: 'Save' });
+
+    // Focus containment inside dialog
+    saveBtn.focus();
+    fireEvent.keyDown(dialog, { key: 'Tab' });
+    expect(document.activeElement).toBe(closeBtn);
+    fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(saveBtn);
+
+    // Storage error keeps sheet open and preserves original name
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new Error('QuotaExceededError');
+    });
+    const input = within(dialog).getByLabelText('Profile name');
+    fireEvent.change(input, { target: { value: 'Sampath' } });
+    fireEvent.click(saveBtn);
+    expect(screen.getByRole('dialog', { name: 'Rename profile' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Comeon' })).toBeTruthy();
+    setItemSpy.mockRestore();
+
+    // Successful save renames and restores focus to edit button
+    fireEvent.click(saveBtn);
+    expect(screen.getByRole('heading', { name: 'Sampath' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Rename profile' })).toBeNull();
+    expect(document.activeElement).toBe(editBtn);
   });
 
   it('opens To-do sort popover and delete confirmation popup with toast feedback', async () => {

@@ -82,6 +82,7 @@ interface NotepadContextValue {
   toggleZenMode: () => void;
   showToast: (msg: string) => void;
   focusEditor: (selectionStart?: number, selectionEnd?: number) => void;
+  registerOverlayBackHandler: (handler: () => boolean) => () => void;
 }
 
 const NotepadContext = createContext<NotepadContextValue | null>(null);
@@ -141,6 +142,14 @@ export function NotepadProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(notepadReducer, undefined, makeInitialState);
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const overlayBackHandlersRef = useRef<Set<() => boolean>>(new Set());
+
+  const registerOverlayBackHandler = useCallback((handler: () => boolean) => {
+    overlayBackHandlersRef.current.add(handler);
+    return () => {
+      overlayBackHandlersRef.current.delete(handler);
+    };
+  }, []);
   const hydratedRef = useRef(false);
 
   const docsRepo = useMemo(() => new SqliteDocumentRepository(), []);
@@ -210,6 +219,10 @@ export function NotepadProvider({ children }: { children: React.ReactNode }) {
   // Android Hardware Back Button handling
   useEffect(() => {
     return nativePlatform.registerBackButton(() => {
+      const overlayHandlers = Array.from(overlayBackHandlersRef.current);
+      for (let i = overlayHandlers.length - 1; i >= 0; i--) {
+        if (overlayHandlers[i]()) return true;
+      }
       if (state.activeModal !== 'none') {
         dispatch({ type: 'SET_MODAL', modal: 'none' });
         return true;
@@ -622,6 +635,7 @@ export function NotepadProvider({ children }: { children: React.ReactNode }) {
       toggleZenMode,
       showToast,
       focusEditor,
+      registerOverlayBackHandler,
     }),
     [
       state,
@@ -665,6 +679,7 @@ export function NotepadProvider({ children }: { children: React.ReactNode }) {
       toggleZenMode,
       showToast,
       focusEditor,
+      registerOverlayBackHandler,
     ],
   );
 
