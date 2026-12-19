@@ -88,6 +88,9 @@ describe('@notepad/ui components', () => {
     expect(screen.getByText('Ship APK')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Me' }));
+    expect(screen.getByRole('heading', { name: 'Welcome' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Me' })).toBeNull();
+    expect(screen.getByText('Offline SQLite')).toBeTruthy();
     expect(screen.getByText('Thank you for using this app')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Obsidian Dark/i }));
     expect(document.documentElement.getAttribute('data-theme')).toBe('obsidian-dark');
