@@ -13,5 +13,7 @@ export * from './components/MobileNotesList';
 export * from './components/MobileTodoView';
 export * from './components/MobileMeView';
 export * from './components/AppLaunchLoader';
+export * from './components/WelcomeSlidePopup';
+export * from './components/PullToRefresh';
 export * from './components/TabTransitionOverlay';
 export * from './components/Modals';

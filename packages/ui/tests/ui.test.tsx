@@ -299,4 +299,90 @@ describe('@notepad/ui components', () => {
     expect(repinnedBtn.className).toContain('pinned');
     expect(cardsAfter[0].className).toContain('is-pinned');
   });
+
+  it('triggers whole-screen circular pull-to-refresh on long downward swipe across Notes, To-do, and Me', async () => {
+    render(
+      <NotepadProvider>
+        <TestShell />
+      </NotepadProvider>,
+    );
+    await screen.findByLabelText('Open Notes Folders');
+
+    const swipeDown = (container: Element, distancePx: number) => {
+      fireEvent.touchStart(container, { touches: [{ clientX: 120, clientY: 20 }] });
+      fireEvent.touchMove(container, { touches: [{ clientX: 120, clientY: 20 + distancePx }] });
+      fireEvent.touchEnd(container);
+    };
+
+    // Notes: short swipe does not trigger refresh; long swipe on whole screen shows circular refresh arrow
+    const notesSection = screen.getByLabelText('Notes list');
+    swipeDown(notesSection, 60);
+    expect(screen.queryByRole('status', { name: 'Refreshing notes...' })).toBeNull();
+
+    vi.useFakeTimers();
+    swipeDown(notesSection, 220);
+    expect(screen.getByRole('status', { name: 'Refreshing notes...' })).toBeTruthy();
+    await act(async () => {
+      vi.advanceTimersByTime(560);
+    });
+    vi.useRealTimers();
+    expect(screen.queryByRole('status', { name: 'Refreshing notes...' })).toBeNull();
+
+    // To-do: long swipe triggers circular refresh arrow
+    fireEvent.click(screen.getByRole('button', { name: 'To-do' }));
+    const todoSection = screen.getByLabelText('To-do list');
+    vi.useFakeTimers();
+    swipeDown(todoSection, 220);
+    expect(screen.getByRole('status', { name: 'Refreshing to-dos...' })).toBeTruthy();
+    await act(async () => {
+      vi.advanceTimersByTime(560);
+    });
+    vi.useRealTimers();
+    expect(screen.queryByRole('status', { name: 'Refreshing to-dos...' })).toBeNull();
+
+    // Me: long swipe triggers circular refresh arrow
+    fireEvent.click(screen.getByRole('button', { name: 'Me' }));
+    const meSection = screen.getByLabelText('Me and Preferences');
+    vi.useFakeTimers();
+    swipeDown(meSection, 220);
+    expect(screen.getByRole('status', { name: 'Refreshing profile...' })).toBeTruthy();
+    await act(async () => {
+      vi.advanceTimersByTime(560);
+    });
+    vi.useRealTimers();
+    expect(screen.queryByRole('status', { name: 'Refreshing profile...' })).toBeNull();
+  });
+
+  it('replaces Notes sort bars with Notification bell showing Version 1.1 updates', async () => {
+    render(
+      <NotepadProvider>
+        <TestShell />
+      </NotepadProvider>,
+    );
+    await screen.findByLabelText('Open Notes Folders');
+
+    expect(screen.queryByLabelText('Sort notes')).toBeNull();
+    const bell = screen.getByRole('button', { name: /Notifications/i });
+    expect(bell.querySelector('.notif-badge-dot')).toBeTruthy();
+
+    fireEvent.click(bell);
+    const dialog = screen.getByRole('dialog', { name: 'App updates' });
+    expect(within(dialog).getByText('v1.1')).toBeTruthy();
+    expect(within(dialog).getByText('New Update · Version 1.1')).toBeTruthy();
+    expect(bell.querySelector('.notif-badge-dot')).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close notifications' }));
+    expect(screen.queryByRole('dialog', { name: 'App updates' })).toBeNull();
+
+    // Re-mounting after reading keeps the red dot removed for the seen version
+    cleanup();
+    render(
+      <NotepadProvider>
+        <TestShell />
+      </NotepadProvider>,
+    );
+    await screen.findByLabelText('Open Notes Folders');
+    const bellAfterReload = screen.getByRole('button', { name: /Notifications/i });
+    expect(bellAfterReload.querySelector('.notif-badge-dot')).toBeNull();
+  });
 });
