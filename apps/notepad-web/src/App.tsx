@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Minimize2 } from 'lucide-react';
 import {
   DocumentsSidebar,
@@ -17,6 +18,23 @@ import {
 
 function StudioShell() {
   const { state, setDrawerOpen, toggleZenMode } = useNotepad();
+
+  // Keep bottom formatting dock anchored cleanly above mobile soft keyboard
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const syncViewportHeight = () => {
+      document.documentElement.style.setProperty('--app-height', `${vv.height}px`);
+    };
+    syncViewportHeight();
+    vv.addEventListener('resize', syncViewportHeight);
+    vv.addEventListener('scroll', syncViewportHeight);
+    return () => {
+      vv.removeEventListener('resize', syncViewportHeight);
+      vv.removeEventListener('scroll', syncViewportHeight);
+      document.documentElement.style.removeProperty('--app-height');
+    };
+  }, []);
 
   return (
     <div className={`studio-shell ${state.isDrawerOpen ? 'drawer-is-open' : ''}`}>
