@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
   FolderOpen,
   HelpCircle,
@@ -47,22 +47,40 @@ export function MobileMeView() {
     openFile,
     setModal,
     showToast,
+    registerOverlayBackHandler,
   } = useNotepad();
 
   const [profileName, setProfileName] = useState<string>(readStoredProfileName);
   const [editOpen, setEditOpen] = useState(false);
   const [draftName, setDraftName] = useState('');
+  const editButtonRef = useRef<HTMLButtonElement>(null);
+  const sheetRef = useRef<HTMLFormElement>(null);
+  const wasOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (editOpen) {
+      wasOpenRef.current = true;
+    } else if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      editButtonRef.current?.focus();
+    }
+  }, [editOpen]);
 
   useEffect(() => {
     if (!editOpen) return;
+    const unregisterBack = registerOverlayBackHandler(() => {
+      setEditOpen(false);
+      return true;
+    });
     const handleKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setEditOpen(false);
     };
     document.addEventListener('keydown', handleKey);
     return () => {
+      unregisterBack();
       document.removeEventListener('keydown', handleKey);
     };
-  }, [editOpen]);
+  }, [editOpen, registerOverlayBackHandler]);
 
   const openRenameSheet = () => {
     setDraftName(profileName);
@@ -73,14 +91,37 @@ export function MobileMeView() {
     event.preventDefault();
     const trimmed = draftName.trim();
     if (!trimmed) return;
-    setProfileName(trimmed);
     try {
       window.localStorage.setItem(PROFILE_NAME_KEY, trimmed);
     } catch {
-      // Ignore storage write failure in restricted contexts
+      showToast('Could not save profile name');
+      return;
     }
+    setProfileName(trimmed);
     setEditOpen(false);
     showToast(`Renamed to ${trimmed}`);
+  };
+
+  const handleSheetKeyDown = (event: ReactKeyboardEvent<HTMLFormElement>) => {
+    if (event.key !== 'Tab' || !sheetRef.current) return;
+    const focusables = Array.from(
+      sheetRef.current.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex="-1"])',
+      ),
+    );
+    if (focusables.length === 0) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey) {
+      if (active === first || !sheetRef.current.contains(active)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || !sheetRef.current.contains(active)) {
+      event.preventDefault();
+      first.focus();
+    }
   };
 
   const noteCount = state.tabs.length;
@@ -90,7 +131,7 @@ export function MobileMeView() {
 
   return (
     <section className="mobile-subscreen me-subscreen" aria-label="Me and Preferences">
-      <header className="vivo-subscreen-header me-header">
+      <header className="vivo-subscreen-header me-header" inert={editOpen || undefined}>
         <div className="me-header-top">
           <div className="me-header-identity">
             <span className="vivo-me-badge" aria-hidden="true">
@@ -100,6 +141,7 @@ export function MobileMeView() {
               <div className="me-name-row">
                 <h1 className="vivo-subscreen-title me-header-title">{profileName}</h1>
                 <button
+                  ref={editButtonRef}
                   type="button"
                   className="me-name-edit-btn"
                   onClick={openRenameSheet}
@@ -148,7 +190,7 @@ export function MobileMeView() {
         </div>
       </header>
 
-      <div className="me-scroll">
+      <div className="me-scroll" inert={editOpen || undefined}>
         <div className="me-card me-stagger-1">
           <div className="me-card-head">
             <span className="me-card-icon" aria-hidden="true">
@@ -292,8 +334,10 @@ export function MobileMeView() {
           }}
         >
           <form
+            ref={sheetRef}
             className="me-rename-sheet"
             onSubmit={handleSaveName}
+            onKeyDown={handleSheetKeyDown}
             role="dialog"
             aria-modal="true"
             aria-label="Rename profile"

@@ -173,7 +173,7 @@ describe('@notepad/ui components', () => {
     expect(screen.queryByRole('status', { name: 'NotePad loading' })).toBeNull();
   });
 
-  it('renames the profile name from the borderless edit dropdown popup', async () => {
+  it('renames the profile name, restores focus, traps Tab focus, and keeps sheet open on storage error', async () => {
     render(
       <NotepadProvider>
         <TestShell />
@@ -184,13 +184,81 @@ describe('@notepad/ui components', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Me' }));
     expect(screen.getByRole('heading', { name: 'Comeon' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit profile name' }));
+    const editBtn = screen.getByRole('button', { name: 'Edit profile name' });
+    fireEvent.click(editBtn);
     const dialog = screen.getByRole('dialog', { name: 'Rename profile' });
+    const closeBtn = within(dialog).getByRole('button', { name: 'Close rename popup' });
+    const saveBtn = within(dialog).getByRole('button', { name: 'Save' });
+
+    // Focus containment inside dialog
+    saveBtn.focus();
+    fireEvent.keyDown(dialog, { key: 'Tab' });
+    expect(document.activeElement).toBe(closeBtn);
+    fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(saveBtn);
+
+    // Storage error keeps sheet open and preserves original name
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new Error('QuotaExceededError');
+    });
     const input = within(dialog).getByLabelText('Profile name');
     fireEvent.change(input, { target: { value: 'Sampath' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    fireEvent.click(saveBtn);
+    expect(screen.getByRole('dialog', { name: 'Rename profile' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Comeon' })).toBeTruthy();
+    setItemSpy.mockRestore();
 
+    // Successful save renames and restores focus to edit button
+    fireEvent.click(saveBtn);
     expect(screen.getByRole('heading', { name: 'Sampath' })).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: 'Rename profile' })).toBeNull();
+    expect(document.activeElement).toBe(editBtn);
+  });
+
+  it('opens To-do sort popover and delete confirmation popup with toast feedback', async () => {
+    render(
+      <NotepadProvider>
+        <TestShell />
+      </NotepadProvider>,
+    );
+    await screen.findByLabelText('Open Notes Folders');
+
+    fireEvent.click(screen.getByRole('button', { name: 'To-do' }));
+    const todoSection = screen.getByLabelText('To-do list');
+
+    // Sort popover popup
+    fireEvent.click(screen.getByLabelText('Sort to-dos'));
+    expect(screen.getByRole('menu', { name: 'Sort options' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Alphabetical/i }));
+    expect(screen.queryByRole('menu', { name: 'Sort options' })).toBeNull();
+    expect(within(todoSection).getByRole('status').textContent).toContain('Sorted: A–Z');
+
+    // Delete confirmation popup — cancel first
+    const deleteTrigger = screen.getByLabelText('Delete Review mobile Notes UI layout');
+    fireEvent.click(deleteTrigger);
+    expect(screen.getByRole('alertdialog', { name: /Delete to-do\?/i })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByText('Review mobile Notes UI layout')).toBeTruthy();
+
+    // Confirm delete triggers animated removal and toast
+    vi.useFakeTimers();
+    fireEvent.click(deleteTrigger);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    act(() => {
+      vi.advanceTimersByTime(260);
+    });
+    vi.useRealTimers();
+
+    expect(screen.queryByText('Review mobile Notes UI layout')).toBeNull();
+    expect(within(todoSection).getByRole('status').textContent).toContain('Task deleted');
+
+    // Restore a completed task — only the bottom toast is marked red; card content stays unchanged
+    fireEvent.click(screen.getByLabelText('Mark Setup SQLite offline database incomplete'));
+    const restoredToast = within(todoSection).getByRole('status');
+    expect(restoredToast.textContent).toContain('Task restored');
+    expect(restoredToast.className).toContain('tone-restored');
+    expect(within(todoSection).getByText('Setup SQLite offline database').className).not.toContain('restored');
+    expect(within(todoSection).queryByText('Restored')).toBeNull();
   });
 });
