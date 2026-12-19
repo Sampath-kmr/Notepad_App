@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DocumentsSidebar,
   EditorCanvas,
@@ -88,6 +88,7 @@ describe('@notepad/ui components', () => {
     expect(screen.getByText('Ship APK')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Me' }));
+    expect(screen.getByText('Thank you for using this app')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Obsidian Dark/i }));
     expect(document.documentElement.getAttribute('data-theme')).toBe('obsidian-dark');
   });
@@ -111,5 +112,35 @@ describe('@notepad/ui components', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create Folder' }));
 
     expect(screen.getByText('Work')).toBeTruthy();
+  });
+
+  it('selects a note on long-press, shows Delete icon, and deletes selected note', async () => {
+    render(
+      <NotepadProvider>
+        <TestShell />
+      </NotepadProvider>,
+    );
+    await screen.findByLabelText('Open Notes Folders');
+
+    vi.useFakeTimers();
+    const notesList = screen.getByLabelText('Notes list');
+    const card = within(notesList).getByRole('button', { name: /PASSPORT/i });
+    fireEvent.pointerDown(card, { button: 0, pointerType: 'touch', clientX: 50, clientY: 50 });
+    act(() => {
+      vi.advanceTimersByTime(450);
+    });
+    fireEvent.pointerUp(card);
+
+    expect(screen.getByText('1 selected')).toBeTruthy();
+    const deleteBtn = screen.getByLabelText('Delete selected');
+    expect(deleteBtn).toBeTruthy();
+
+    fireEvent.click(deleteBtn);
+    act(() => {
+      vi.advanceTimersByTime(260);
+    });
+    vi.useRealTimers();
+
+    expect(within(notesList).queryByRole('button', { name: /PASSPORT/i })).toBeNull();
   });
 });
