@@ -13,10 +13,9 @@ import {
   MoreHorizontal,
   PlusCircle,
   Redo2,
-  Search,
   Save,
+  Search,
   Share2,
-  Sparkles,
   Trash2,
   Undo2,
 } from 'lucide-react';
@@ -38,7 +37,14 @@ const FONT_MAP: Record<FontFamilyId, string> = {
   serif: 'var(--font-serif)',
 };
 
-const CARD_TONE_CYCLE: FolderColor[] = ['yellow', 'pink', 'blue', 'green'];
+const TINT_OPTIONS: Array<{ id: FolderColor; label: string; hex: string }> = [
+  { id: 'yellow', label: 'Warm Yellow', hex: '#fdf4bf' },
+  { id: 'pink', label: 'Soft Pink', hex: '#fcebeb' },
+  { id: 'blue', label: 'Sky Blue', hex: '#e6f4fe' },
+  { id: 'green', label: 'Mint Green', hex: '#e7f6ec' },
+];
+
+type DockTray = 'none' | 'ai' | 'tint' | 'typography' | 'more';
 
 function formatEditorMetaDate(ts: number): string {
   const d = new Date(ts);
@@ -75,14 +81,14 @@ export function EditorCanvas() {
   } = useNotepad();
 
   const gutterRef = useRef<HTMLDivElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const dockRef = useRef<HTMLDivElement | null>(null);
+  const [dockTray, setDockTray] = useState<DockTray>('none');
   const { settings } = state;
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
+      if (dockRef.current && !dockRef.current.contains(e.target as Node)) {
+        setDockTray('none');
       }
     };
     window.addEventListener('mousedown', onDown);
@@ -135,18 +141,46 @@ export function EditorCanvas() {
     focusEditor(nextCursor);
   };
 
-  const cycleCardColor = () => {
-    const cur = activeTab.cardColor ?? 'yellow';
-    const next = CARD_TONE_CYCLE[(CARD_TONE_CYCLE.indexOf(cur) + 1) % CARD_TONE_CYCLE.length];
-    setTabCardColor(activeTab.id, next);
-    showToast(`Card tint: ${next}`);
+  const wrapSelection = (before: string, after = before) => {
+    const el = editorRef.current;
+    const start = el ? el.selectionStart : activeTab.cursorOffset;
+    const end = el ? el.selectionEnd : activeTab.cursorOffset;
+    const selected = activeTab.content.slice(start, end) || 'text';
+    const next =
+      activeTab.content.slice(0, start) +
+      before +
+      selected +
+      after +
+      activeTab.content.slice(end);
+    const cursorPos = start + before.length + selected.length + after.length;
+    updateContent(next, cursorPos);
+    focusEditor(start + before.length, start + before.length + selected.length);
   };
 
-  const cycleFontFamily = () => {
-    const order: FontFamilyId[] = ['sans', 'mono', 'serif'];
-    const next = order[(order.indexOf(settings.fontFamily) + 1) % order.length];
-    updateSettings({ fontFamily: next });
-    showToast(`Font: ${next}`);
+  const convertLinesToChecklist = () => {
+    const lines = activeTab.content
+      .split('\n')
+      .map((l) => {
+        const trimmed = l.trim();
+        if (!trimmed || trimmed.startsWith('- [ ]') || trimmed.startsWith('- [x]')) return l;
+        return `- [ ] ${trimmed}`;
+      })
+      .join('\n');
+    updateContent(lines, lines.length);
+    setDockTray('none');
+    showToast('Converted lines to checklist');
+  };
+
+  const cleanSpacing = () => {
+    const cleaned = activeTab.content
+      .split('\n')
+      .map((l) => l.trimEnd())
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+    updateContent(cleaned, cleaned.length);
+    setDockTray('none');
+    showToast('Cleaned spacing');
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -162,6 +196,40 @@ export function EditorCanvas() {
       updateContent(next, nextCursor);
       focusEditor(nextCursor);
       return;
+    }
+
+    // Smart Enter continuation for checklists & bullet lists
+    if (e.key === 'Enter' && !e.shiftKey && el.selectionStart === el.selectionEnd) {
+      const pos = el.selectionStart;
+      const lineStart = activeTab.content.lastIndexOf('\n', pos - 1) + 1;
+      const currentLine = activeTab.content.slice(lineStart, pos);
+      const checklistMatch = /^(\s*-\s\[[ x]\]\s)(.*)$/.exec(currentLine);
+      const bulletMatch = /^(\s*[-*]\s)(.*)$/.exec(currentLine);
+
+      if (checklistMatch) {
+        e.preventDefault();
+        if (checklistMatch[2].trim() === '') {
+          // Empty checklist line -> exit checklist
+          const next = activeTab.content.slice(0, lineStart) + activeTab.content.slice(pos);
+          updateContent(next, lineStart);
+          focusEditor(lineStart);
+        } else {
+          insertSnippet(`\n${checklistMatch[1].replace('[x]', '[ ]')}`);
+        }
+        return;
+      }
+
+      if (bulletMatch) {
+        e.preventDefault();
+        if (bulletMatch[2].trim() === '') {
+          const next = activeTab.content.slice(0, lineStart) + activeTab.content.slice(pos);
+          updateContent(next, lineStart);
+          focusEditor(lineStart);
+        } else {
+          insertSnippet(`\n${bulletMatch[1]}`);
+        }
+        return;
+      }
     }
 
     const mod = e.ctrlKey || e.metaKey;
@@ -344,156 +412,265 @@ export function EditorCanvas() {
         )}
       </div>
 
-      {/* Bottom 7-Icon Formatting & Action Dock matching provided image */}
-      <div className="mobile-editor-dock" role="toolbar" aria-label="Formatting toolbar">
-        <button
-          type="button"
-          className="vivo-icon-btn"
-          onClick={() => insertSnippet('## Summary\n- ')}
-          aria-label="Quick template"
-          title="Quick Outline"
-        >
-          <Sparkles size={19} />
-        </button>
+      {/* Bottom 7-Icon Formatting Dock + Contextual Sub-Bars */}
+      <div className="mobile-dock-wrap" ref={dockRef}>
+        {dockTray === 'ai' && (
+          <div className="dock-subbar" role="region" aria-label="Smart note tools">
+            <button type="button" className="dock-pill-btn" onClick={convertLinesToChecklist}>
+              Make Checklist
+            </button>
+            <button type="button" className="dock-pill-btn" onClick={cleanSpacing}>
+              Clean Spacing
+            </button>
+            <button
+              type="button"
+              className="dock-pill-btn"
+              onClick={() => {
+                insertSnippet('## Summary\n- ');
+                setDockTray('none');
+              }}
+            >
+              Outline
+            </button>
+            <button
+              type="button"
+              className="dock-pill-btn"
+              onClick={() => {
+                insertSnippet(formatTimestampForNotepad());
+                setDockTray('none');
+              }}
+            >
+              Timestamp
+            </button>
+          </div>
+        )}
 
-        <button
-          type="button"
-          className="vivo-icon-btn"
-          onClick={cycleCardColor}
-          aria-label="Change note color"
-          title="Card Tint"
-        >
-          <LayoutGrid size={19} />
-        </button>
+        {dockTray === 'tint' && (
+          <div className="dock-subbar" role="region" aria-label="Note card color">
+            {TINT_OPTIONS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={`tint-swatch-pill ${activeTab.cardColor === t.id ? 'active' : ''}`}
+                onClick={() => {
+                  setTabCardColor(activeTab.id, t.id);
+                  showToast(`Color: ${t.label}`);
+                }}
+              >
+                <span className="tint-circle" style={{ background: t.hex }} />
+                <span>{t.label.split(' ')[1]}</span>
+              </button>
+            ))}
+          </div>
+        )}
 
-        <button
-          type="button"
-          className="vivo-icon-btn"
-          onClick={cycleFontFamily}
-          aria-label="Cycle font style"
-          title="Typography (Aa)"
-          style={{ fontWeight: 600, fontSize: 16 }}
-        >
-          Aa
-        </button>
+        {dockTray === 'typography' && (
+          <div className="dock-subbar" role="region" aria-label="Text formatting">
+            {(['sans', 'mono', 'serif'] as FontFamilyId[]).map((fam) => (
+              <button
+                key={fam}
+                type="button"
+                className={`dock-pill-btn ${settings.fontFamily === fam ? 'active' : ''}`}
+                onClick={() => updateSettings({ fontFamily: fam })}
+              >
+                {fam === 'sans' ? 'Sans' : fam === 'mono' ? 'Mono' : 'Serif'}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="dock-pill-btn"
+              onClick={() => updateSettings({ fontSize: Math.max(13, settings.fontSize - 1) })}
+            >
+              A-
+            </button>
+            <button
+              type="button"
+              className="dock-pill-btn"
+              onClick={() => updateSettings({ fontSize: Math.min(24, settings.fontSize + 1) })}
+            >
+              A+
+            </button>
+            <button type="button" className="dock-pill-btn" onClick={() => wrapSelection('**')}>
+              Bold
+            </button>
+          </div>
+        )}
 
-        <button
-          type="button"
-          className="vivo-icon-btn"
-          onClick={() => insertSnippet(' '.repeat(settings.tabSize))}
-          aria-label="Indent"
-          title="Indent"
-        >
-          <AlignLeft size={19} />
-        </button>
+        {dockTray === 'more' && (
+          <div className="menu-dropdown dock-popup-menu">
+            <button
+              type="button"
+              className="menu-item"
+              onClick={() => {
+                setDockTray('none');
+                togglePinTab(activeTab.id);
+              }}
+            >
+              <span className="menu-item-left"><ArrowUpToLine size={14} /> {activeTab.pinned ? 'Unpin Note' : 'Pin Note'}</span>
+            </button>
+            <button
+              type="button"
+              className="menu-item"
+              onClick={() => {
+                setDockTray('none');
+                insertSnippet(formatTimestampForNotepad());
+              }}
+            >
+              <span className="menu-item-left"><Clock size={14} /> Insert Timestamp</span>
+            </button>
+            <button
+              type="button"
+              className="menu-item"
+              onClick={() => {
+                setDockTray('none');
+                updateSettings({ showPreview: !settings.showPreview });
+              }}
+            >
+              <span className="menu-item-left"><Eye size={14} /> {settings.showPreview ? 'Hide Preview' : 'Markdown Preview'}</span>
+            </button>
+            <button
+              type="button"
+              className="menu-item"
+              onClick={() => {
+                setDockTray('none');
+                openFind(false);
+              }}
+            >
+              <span className="menu-item-left"><Search size={14} /> Find &amp; Replace</span>
+            </button>
+            <button
+              type="button"
+              className="menu-item"
+              onClick={() => {
+                setDockTray('none');
+                void saveFile(true, false);
+              }}
+            >
+              <span className="menu-item-left"><Save size={14} /> Export File</span>
+            </button>
+            <button
+              type="button"
+              className="menu-item"
+              onClick={() => {
+                setDockTray('none');
+                void shareActiveDocument();
+              }}
+            >
+              <span className="menu-item-left"><Share2 size={14} /> Share</span>
+            </button>
+            <div className="menu-divider" />
+            <button
+              type="button"
+              className="menu-item"
+              onClick={() => {
+                setDockTray('none');
+                closeTab(activeTab.id);
+                setMobilePanel('list');
+              }}
+            >
+              <span className="menu-item-left"><Trash2 size={14} /> Delete Note</span>
+            </button>
+          </div>
+        )}
 
-        <button
-          type="button"
-          className="vivo-icon-btn"
-          onClick={() => insertSnippet('\n- [ ] ')}
-          aria-label="Insert checklist"
-          title="Insert Checklist"
-        >
-          <CheckSquare size={19} />
-        </button>
+        <div className="mobile-editor-dock" role="toolbar" aria-label="Formatting toolbar">
+          <button
+            type="button"
+            className={`vivo-icon-btn ${dockTray === 'ai' ? 'active' : ''}`}
+            onClick={() => setDockTray(dockTray === 'ai' ? 'none' : 'ai')}
+            aria-label="Smart note helpers"
+            title="AI & Smart Helpers"
+          >
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.6" />
+              <text
+                x="12"
+                y="15"
+                textAnchor="middle"
+                fontSize="8.5"
+                fontWeight="700"
+                fill="currentColor"
+                fontFamily="var(--font-ui)"
+              >
+                AI
+              </text>
+              <path d="M18.5 3.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8z" fill="currentColor" />
+            </svg>
+          </button>
 
-        <button
-          type="button"
-          className="vivo-icon-btn"
-          onClick={() => void openFile()}
-          aria-label="Import file"
-          title="Import Text / Image Reference"
-        >
-          <ImageIcon size={19} />
-        </button>
+          <button
+            type="button"
+            className={`vivo-icon-btn ${dockTray === 'tint' ? 'active' : ''}`}
+            onClick={() => setDockTray(dockTray === 'tint' ? 'none' : 'tint')}
+            aria-label="Change note color"
+            title="Card Tint"
+          >
+            <LayoutGrid size={19} />
+          </button>
 
-        <div className="overflow-wrap" ref={menuRef}>
+          <button
+            type="button"
+            className={`vivo-icon-btn ${dockTray === 'typography' ? 'active' : ''}`}
+            onClick={() => setDockTray(dockTray === 'typography' ? 'none' : 'typography')}
+            aria-label="Text formatting"
+            title="Typography (Aa)"
+            style={{ fontWeight: 600, fontSize: 16 }}
+          >
+            Aa
+          </button>
+
           <button
             type="button"
             className="vivo-icon-btn"
-            onClick={() => setMenuOpen((o) => !o)}
+            onClick={() => {
+              setDockTray('none');
+              insertSnippet(
+                activeTab.content === '' || activeTab.content.endsWith('\n') ? '- ' : '\n- ',
+              );
+            }}
+            aria-label="Insert bullet list"
+            title="Bullet List"
+          >
+            <AlignLeft size={19} />
+          </button>
+
+          <button
+            type="button"
+            className="vivo-icon-btn"
+            onClick={() => {
+              setDockTray('none');
+              insertSnippet(
+                activeTab.content === '' || activeTab.content.endsWith('\n') ? '- [ ] ' : '\n- [ ] ',
+              );
+            }}
+            aria-label="Insert checklist"
+            title="Checklist"
+          >
+            <CheckSquare size={19} />
+          </button>
+
+          <button
+            type="button"
+            className="vivo-icon-btn"
+            onClick={() => {
+              setDockTray('none');
+              void openFile();
+            }}
+            aria-label="Import file"
+            title="Import File"
+          >
+            <ImageIcon size={19} />
+          </button>
+
+          <button
+            type="button"
+            className={`vivo-icon-btn ${dockTray === 'more' ? 'active' : ''}`}
+            onClick={() => setDockTray(dockTray === 'more' ? 'none' : 'more')}
             aria-label="More note tools"
             title="More"
           >
-            {menuOpen ? <MoreHorizontal size={20} /> : <PlusCircle size={20} />}
+            {dockTray === 'more' ? <MoreHorizontal size={20} /> : <PlusCircle size={20} />}
           </button>
-
-          {menuOpen && (
-            <div className="menu-dropdown dock-popup-menu">
-              <button
-                type="button"
-                className="menu-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  togglePinTab(activeTab.id);
-                }}
-              >
-                <span className="menu-item-left"><ArrowUpToLine size={14} /> {activeTab.pinned ? 'Unpin Note' : 'Pin Note'}</span>
-              </button>
-              <button
-                type="button"
-                className="menu-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  insertSnippet(formatTimestampForNotepad());
-                }}
-              >
-                <span className="menu-item-left"><Clock size={14} /> Insert Timestamp</span>
-              </button>
-              <button
-                type="button"
-                className="menu-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  updateSettings({ showPreview: !settings.showPreview });
-                }}
-              >
-                <span className="menu-item-left"><Eye size={14} /> {settings.showPreview ? 'Hide Preview' : 'Markdown Preview'}</span>
-              </button>
-              <button
-                type="button"
-                className="menu-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  openFind(false);
-                }}
-              >
-                <span className="menu-item-left"><Search size={14} /> Find &amp; Replace</span>
-              </button>
-              <button
-                type="button"
-                className="menu-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  void saveFile(true, false);
-                }}
-              >
-                <span className="menu-item-left"><Save size={14} /> Export File</span>
-              </button>
-              <button
-                type="button"
-                className="menu-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  void shareActiveDocument();
-                }}
-              >
-                <span className="menu-item-left"><Share2 size={14} /> Share</span>
-              </button>
-              <div className="menu-divider" />
-              <button
-                type="button"
-                className="menu-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  closeTab(activeTab.id);
-                  setMobilePanel('list');
-                }}
-              >
-                <span className="menu-item-left"><Trash2 size={14} /> Delete Note</span>
-              </button>
-            </div>
-          )}
         </div>
       </div>
     </main>
