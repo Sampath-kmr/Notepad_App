@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
-  ArrowUpToLine,
   Check,
   CheckCheck,
   ListFilter,
+  Pin,
   Plus,
   Search,
   StickyNote,
@@ -21,7 +21,9 @@ const MOVE_CANCEL_PX = 10;
 
 function formatNoteDate(ts: number): string {
   const d = new Date(ts);
-  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}/${mm}/${dd}`;
 }
 
 export function MobileNotesList() {
@@ -30,6 +32,7 @@ export function MobileNotesList() {
     switchTab,
     newTab,
     deleteTabs,
+    togglePinTab,
     setDrawerOpen,
     showToast,
   } = useNotepad();
@@ -112,7 +115,7 @@ export function MobileNotesList() {
     );
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>, tabId: string) => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>, tabId: string) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     longPressTriggeredRef.current = false;
     pressOriginRef.current = { x: e.clientX, y: e.clientY };
@@ -128,7 +131,7 @@ export function MobileNotesList() {
     }, LONG_PRESS_MS);
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!pressOriginRef.current) return;
     const dx = Math.abs(e.clientX - pressOriginRef.current.x);
     const dy = Math.abs(e.clientY - pressOriginRef.current.y);
@@ -283,7 +286,7 @@ export function MobileNotesList() {
       </div>
 
       <div className="list-cards-scroll">
-        {notes.map((tab) => {
+        {notes.map((tab, idx) => {
           const dirty = isTabDirty(tab);
           const isChecked = selectedIds.includes(tab.id);
           const isRemoving = removingIds.includes(tab.id);
@@ -292,12 +295,16 @@ export function MobileNotesList() {
               .split('\n')
               .map((l) => l.trim())
               .find((l) => l.length > 0 && !l.startsWith('#')) ?? 'No additional text';
+          const noteTitle = tab.title.trim() || 'Untitled note';
 
           return (
-            <button
+            <div
               key={tab.id}
-              type="button"
-              className={`pastel-note-card tone-${tab.cardColor ?? 'yellow'} ${tab.id === state.activeTabId && !selectionMode ? 'selected' : ''} ${isChecked ? 'multi-selected' : ''} ${isRemoving ? 'removing' : ''}`}
+              role="button"
+              tabIndex={0}
+              aria-label={noteTitle}
+              className={`pastel-note-card note-card-anim tone-${tab.cardColor ?? 'yellow'} ${tab.pinned ? 'is-pinned' : ''} ${tab.id === state.activeTabId && !selectionMode ? 'selected' : ''} ${isChecked ? 'multi-selected' : ''} ${isRemoving ? 'removing' : ''}`}
+              style={{ '--note-i': Math.min(idx, 8) } as CSSProperties}
               onPointerDown={(e) => handlePointerDown(e, tab.id)}
               onPointerMove={handlePointerMove}
               onPointerUp={clearPressTimer}
@@ -309,10 +316,24 @@ export function MobileNotesList() {
                   setSelectedIds([tab.id]);
                 }
               }}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleCardClick(tab.id);
+                }
+              }}
               onClick={() => handleCardClick(tab.id)}
             >
-              <div className="pastel-card-title-row">
-                <span className="pastel-card-title">{tab.title.trim() || 'Untitled note'}</span>
+              <div className="pastel-card-top-row">
+                <div className="pastel-card-top-left">
+                  <span className="pastel-date-pill">{formatNoteDate(tab.updatedAt)}</span>
+                  {tab.pinned && <span className="pastel-pin-tag">Pinned</span>}
+                  {!selectionMode && dirty && (
+                    <span className="dirty-indicator" title="Draft" />
+                  )}
+                </div>
+
                 {selectionMode ? (
                   <span
                     className={`select-check-circle ${isChecked ? 'checked' : ''}`}
@@ -321,19 +342,36 @@ export function MobileNotesList() {
                     {isChecked && <Check size={12} strokeWidth={3} />}
                   </span>
                 ) : (
-                  dirty && <span className="dirty-indicator" title="Draft" />
+                  <button
+                    type="button"
+                    className={`pastel-pin-btn ${tab.pinned ? 'pinned' : ''}`}
+                    aria-label={tab.pinned ? 'Unpin note' : 'Pin note'}
+                    aria-pressed={tab.pinned}
+                    title={tab.pinned ? 'Unpin from top' : 'Pin to top'}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onPointerUp={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      e.currentTarget.blur();
+                      const willPin = !tab.pinned;
+                      togglePinTab(tab.id);
+                      showToast(willPin ? 'Note pinned to top' : 'Note unpinned');
+                    }}
+                  >
+                    <Pin
+                      size={13}
+                      strokeWidth={tab.pinned ? 2.3 : 2}
+                      fill={tab.pinned ? 'currentColor' : 'none'}
+                    />
+                  </button>
                 )}
+              </div>
+
+              <div className="pastel-card-title-row">
+                <span className="pastel-card-title">{noteTitle}</span>
               </div>
               <div className="pastel-card-snippet">{snippet}</div>
-              <div className="pastel-card-meta">
-                <span className="pastel-date-pill">{formatNoteDate(tab.updatedAt)}</span>
-                {tab.pinned && (
-                  <span className="pastel-pin-pill" title="Pinned" aria-label="Pinned">
-                    <ArrowUpToLine size={11} />
-                  </span>
-                )}
-              </div>
-            </button>
+            </div>
           );
         })}
 
@@ -359,12 +397,12 @@ export function MobileNotesList() {
 
       <button
         type="button"
-        className={`mobile-fab ${selectionMode ? 'fab-hidden' : ''}`}
+        className={`mobile-fab notes-fab-attract ${selectionMode ? 'fab-hidden' : ''}`}
         onClick={() => newTab(undefined, '')}
         aria-label="Create new note"
         title="New Note"
       >
-        <Plus size={26} strokeWidth={2.2} />
+        <Plus size={26} strokeWidth={2.4} />
       </button>
     </section>
   );

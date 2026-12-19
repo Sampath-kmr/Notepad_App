@@ -250,7 +250,7 @@ export function NotepadProvider({ children }: { children: React.ReactNode }) {
     window.requestAnimationFrame(() => {
       const el = editorRef.current;
       if (!el) return;
-      el.focus();
+      el.focus({ preventScroll: true });
       if (selectionStart !== undefined) {
         el.setSelectionRange(selectionStart, selectionEnd ?? selectionStart);
       }
