@@ -12,6 +12,7 @@ import {
   Modals,
   NotepadProvider,
   StatusBar,
+  TabTransitionOverlay,
   TitleBar,
   useNotepad,
 } from '../src/index';
@@ -35,6 +36,7 @@ function TestShell() {
             <EditorCanvas />
           </>
         )}
+        <TabTransitionOverlay />
       </div>
       <StatusBar />
       <MobileNavigation />
@@ -145,5 +147,50 @@ describe('@notepad/ui components', () => {
     vi.useRealTimers();
 
     expect(within(notesList).queryByRole('button', { name: /PASSPORT/i })).toBeNull();
+  });
+
+  it('displays NotePad loading state when switching mobile tabs', async () => {
+    render(
+      <NotepadProvider>
+        <TestShell />
+      </NotepadProvider>,
+    );
+    await screen.findByLabelText('Open Notes Folders');
+
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: 'Me' }));
+
+    const loader = screen.getByRole('status', { name: 'NotePad loading' });
+    expect(loader).toBeTruthy();
+    expect(within(loader).getByText('NotePad')).toBeTruthy();
+    expect(within(loader).getByText('Loading...')).toBeTruthy();
+
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    vi.useRealTimers();
+
+    expect(screen.queryByRole('status', { name: 'NotePad loading' })).toBeNull();
+  });
+
+  it('renames the profile name from the borderless edit dropdown popup', async () => {
+    render(
+      <NotepadProvider>
+        <TestShell />
+      </NotepadProvider>,
+    );
+    await screen.findByLabelText('Open Notes Folders');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Me' }));
+    expect(screen.getByRole('heading', { name: 'Comeon' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit profile name' }));
+    const dialog = screen.getByRole('dialog', { name: 'Rename profile' });
+    const input = within(dialog).getByLabelText('Profile name');
+    fireEvent.change(input, { target: { value: 'Sampath' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(screen.getByRole('heading', { name: 'Sampath' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Rename profile' })).toBeNull();
   });
 });

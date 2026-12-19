@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Minimize2 } from 'lucide-react';
 import {
+  AppLaunchLoader,
   DocumentsSidebar,
   EditorCanvas,
   MenuBar,
@@ -12,6 +13,7 @@ import {
   Modals,
   NotepadProvider,
   StatusBar,
+  TabTransitionOverlay,
   TitleBar,
   useNotepad,
 } from '@notepad/ui';
@@ -79,6 +81,8 @@ function StudioShell() {
               </div>
             </div>
           )}
+
+          <TabTransitionOverlay />
         </div>
 
         <StatusBar />
@@ -86,6 +90,7 @@ function StudioShell() {
       </div>
 
       <Modals />
+      <AppLaunchLoader />
     </div>
   );
 }

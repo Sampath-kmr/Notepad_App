@@ -1,7 +1,37 @@
-import { FolderOpen, HelpCircle, Sparkles, User } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import {
+  FolderOpen,
+  HelpCircle,
+  Palette,
+  Pencil,
+  RotateCcw,
+  SlidersHorizontal,
+  Sparkles,
+  Type,
+  User,
+  X,
+} from 'lucide-react';
 import type { FontFamilyId } from '@notepad/shared';
 import { useNotepad } from '../NotepadProvider';
 import { ThemeSelector } from './ThemeSelector';
+
+const PROFILE_NAME_KEY = 'notepad_profile_name';
+const DEFAULT_PROFILE_NAME = 'Comeon';
+
+function readStoredProfileName(): string {
+  try {
+    const saved = window.localStorage.getItem(PROFILE_NAME_KEY)?.trim();
+    return saved || DEFAULT_PROFILE_NAME;
+  } catch {
+    return DEFAULT_PROFILE_NAME;
+  }
+}
+
+const PREVIEW_FONT_MAP: Record<FontFamilyId, string> = {
+  sans: 'var(--font-ui)',
+  mono: 'var(--font-mono)',
+  serif: 'var(--font-serif)',
+};
 
 function getTimeGreeting(hour: number): string {
   if (hour < 12) return 'Good morning';
@@ -16,26 +46,71 @@ export function MobileMeView() {
     resetSettings,
     openFile,
     setModal,
+    showToast,
   } = useNotepad();
+
+  const [profileName, setProfileName] = useState<string>(readStoredProfileName);
+  const [editOpen, setEditOpen] = useState(false);
+  const [draftName, setDraftName] = useState('');
+
+  useEffect(() => {
+    if (!editOpen) return;
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setEditOpen(false);
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [editOpen]);
+
+  const openRenameSheet = () => {
+    setDraftName(profileName);
+    setEditOpen(true);
+  };
+
+  const handleSaveName = (event: FormEvent) => {
+    event.preventDefault();
+    const trimmed = draftName.trim();
+    if (!trimmed) return;
+    setProfileName(trimmed);
+    try {
+      window.localStorage.setItem(PROFILE_NAME_KEY, trimmed);
+    } catch {
+      // Ignore storage write failure in restricted contexts
+    }
+    setEditOpen(false);
+    showToast(`Renamed to ${trimmed}`);
+  };
 
   const noteCount = state.tabs.length;
   const folderCount = state.folders.length;
+  const openTodoCount = state.todos.filter((todo) => !todo.completed).length;
   const greeting = getTimeGreeting(new Date().getHours());
 
   return (
-    <section className="mobile-subscreen" aria-label="Me and Preferences">
+    <section className="mobile-subscreen me-subscreen" aria-label="Me and Preferences">
       <header className="vivo-subscreen-header me-header">
         <div className="me-header-top">
           <div className="me-header-identity">
             <span className="vivo-me-badge" aria-hidden="true">
-              <User size={19} strokeWidth={2.2} />
+              <User size={20} strokeWidth={2.2} />
             </span>
             <div className="me-header-copy">
-              <h1 className="vivo-subscreen-title me-header-title">Comeon</h1>
-              <p className="vivo-subscreen-sub me-header-sub">
-                {noteCount} {noteCount === 1 ? 'note' : 'notes'} · {folderCount}{' '}
-                {folderCount === 1 ? 'folder' : 'folders'}
-              </p>
+              <div className="me-name-row">
+                <h1 className="vivo-subscreen-title me-header-title">{profileName}</h1>
+                <button
+                  type="button"
+                  className="me-name-edit-btn"
+                  onClick={openRenameSheet}
+                  aria-label="Edit profile name"
+                  aria-expanded={editOpen}
+                  title="Edit name"
+                >
+                  <Pencil size={12} strokeWidth={2.2} />
+                </button>
+              </div>
+              <p className="vivo-subscreen-sub me-header-sub">Private Notepad Workspace</p>
             </div>
           </div>
 
@@ -53,20 +128,47 @@ export function MobileMeView() {
             </span>
             <p className="me-welcome-sub">Your workspace is ready — private &amp; offline.</p>
           </div>
-          <span className="me-welcome-bar" aria-hidden="true" />
+
+          <div className="me-stats-strip" aria-label="Workspace summary">
+            <div className="me-stat-item">
+              <span className="me-stat-value">{noteCount}</span>
+              <span className="me-stat-label">{noteCount === 1 ? 'Note' : 'Notes'}</span>
+            </div>
+            <span className="me-stat-divider" aria-hidden="true" />
+            <div className="me-stat-item">
+              <span className="me-stat-value">{folderCount}</span>
+              <span className="me-stat-label">{folderCount === 1 ? 'Folder' : 'Folders'}</span>
+            </div>
+            <span className="me-stat-divider" aria-hidden="true" />
+            <div className="me-stat-item">
+              <span className="me-stat-value">{openTodoCount}</span>
+              <span className="me-stat-label">{openTodoCount === 1 ? 'To-do' : 'To-dos'}</span>
+            </div>
+          </div>
         </div>
       </header>
 
       <div className="me-scroll">
-        <div className="me-card">
-          <div className="settings-label">Theme</div>
+        <div className="me-card me-stagger-1">
+          <div className="me-card-head">
+            <span className="me-card-icon" aria-hidden="true">
+              <Palette size={14} />
+            </span>
+            <div className="settings-label">Theme</div>
+          </div>
           <ThemeSelector />
         </div>
 
-        <div className="me-card">
-          <div className="settings-label">Editor Typography</div>
+        <div className="me-card me-stagger-2">
+          <div className="me-card-head">
+            <span className="me-card-icon" aria-hidden="true">
+              <Type size={14} />
+            </span>
+            <div className="settings-label">Editor Typography</div>
+          </div>
+
           <div className="setting-row">
-            <span>Font Style</span>
+            <span className="me-setting-title">Font Style</span>
             <div className="segmented-control">
               {(['sans', 'mono', 'serif'] as FontFamilyId[]).map((fam) => (
                 <button
@@ -81,68 +183,165 @@ export function MobileMeView() {
             </div>
           </div>
 
+          <div className="me-row-divider" aria-hidden="true" />
+
           <div className="setting-row">
-            <span>Font Size ({state.settings.fontSize}px)</span>
+            <span className="me-setting-title">
+              Font Size <span className="me-size-badge">({state.settings.fontSize}px)</span>
+            </span>
             <input
               type="range"
+              className="me-range-slider"
+              aria-label="Editor font size"
               min={13}
               max={24}
               value={state.settings.fontSize}
               onChange={(e) => updateSettings({ fontSize: Number(e.target.value) })}
             />
           </div>
+
+          <div
+            className="me-type-preview"
+            style={{
+              fontFamily: PREVIEW_FONT_MAP[state.settings.fontFamily],
+              fontSize: `${Math.min(18, state.settings.fontSize)}px`,
+            }}
+          >
+            Quick brown fox — crisp offline notes.
+          </div>
         </div>
 
-        <div className="me-card">
-          <div className="settings-label">Behavior</div>
+        <div className="me-card me-stagger-3">
+          <div className="me-card-head">
+            <span className="me-card-icon" aria-hidden="true">
+              <SlidersHorizontal size={14} />
+            </span>
+            <div className="settings-label">Behavior</div>
+          </div>
+
           <div className="setting-row">
-            <span>Word Wrap</span>
+            <div className="me-setting-copy">
+              <span className="me-setting-title">Word Wrap</span>
+              <span className="me-setting-desc">Fit long lines inside mobile screen</span>
+            </div>
             <button
               type="button"
               role="switch"
               aria-checked={state.settings.wordWrap}
+              aria-label="Word Wrap"
               className={`toggle-switch ${state.settings.wordWrap ? 'on' : ''}`}
               onClick={() => updateSettings({ wordWrap: !state.settings.wordWrap })}
             />
           </div>
 
+          <div className="me-row-divider" aria-hidden="true" />
+
           <div className="setting-row">
-            <span>Line Numbers</span>
+            <div className="me-setting-copy">
+              <span className="me-setting-title">Line Numbers</span>
+              <span className="me-setting-desc">Display numbered editor gutter</span>
+            </div>
             <button
               type="button"
               role="switch"
               aria-checked={state.settings.showLineNumbers}
+              aria-label="Line Numbers"
               className={`toggle-switch ${state.settings.showLineNumbers ? 'on' : ''}`}
               onClick={() => updateSettings({ showLineNumbers: !state.settings.showLineNumbers })}
             />
           </div>
 
+          <div className="me-row-divider" aria-hidden="true" />
+
           <div className="setting-row">
-            <span>Spell Check</span>
+            <div className="me-setting-copy">
+              <span className="me-setting-title">Spell Check</span>
+              <span className="me-setting-desc">Highlight spelling suggestions</span>
+            </div>
             <button
               type="button"
               role="switch"
               aria-checked={state.settings.spellCheck}
+              aria-label="Spell Check"
               className={`toggle-switch ${state.settings.spellCheck ? 'on' : ''}`}
               onClick={() => updateSettings({ spellCheck: !state.settings.spellCheck })}
             />
           </div>
         </div>
 
-        <div className="me-actions-row">
-          <button type="button" className="btn-secondary" onClick={() => void openFile()}>
+        <div className="me-actions-row me-stagger-4">
+          <button type="button" className="me-action-btn" onClick={() => void openFile()}>
             <FolderOpen size={15} /> Import File
           </button>
-          <button type="button" className="btn-secondary" onClick={() => setModal('about')}>
+          <button type="button" className="me-action-btn" onClick={() => setModal('about')}>
             <HelpCircle size={15} /> About
           </button>
-          <button type="button" className="btn-secondary" onClick={resetSettings}>
-            Reset
+          <button type="button" className="me-action-btn" onClick={resetSettings}>
+            <RotateCcw size={15} /> Reset
           </button>
         </div>
 
         <p className="me-footer-note">Thank you for using this app</p>
       </div>
+
+      {editOpen && (
+        <div
+          className="me-rename-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEditOpen(false);
+          }}
+        >
+          <form
+            className="me-rename-sheet"
+            onSubmit={handleSaveName}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Rename profile"
+          >
+            <span className="me-sheet-handle" aria-hidden="true" />
+            <div className="me-rename-head">
+              <label className="me-rename-label" htmlFor="me-profile-name-input">
+                Edit Profile Name
+              </label>
+              <button
+                type="button"
+                className="me-sheet-close"
+                onClick={() => setEditOpen(false)}
+                aria-label="Close rename popup"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <input
+              id="me-profile-name-input"
+              type="text"
+              className="me-rename-input"
+              aria-label="Profile name"
+              placeholder="Enter your name"
+              maxLength={32}
+              autoFocus
+              value={draftName}
+              onChange={(e) => setDraftName(e.target.value)}
+            />
+            <div className="me-rename-actions">
+              <button
+                type="button"
+                className="me-rename-cancel"
+                onClick={() => setEditOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="me-rename-save"
+                disabled={!draftName.trim()}
+              >
+                Save
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </section>
   );
 }

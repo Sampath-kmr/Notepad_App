@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App';
 
 describe('notepad-web app integration', () => {
@@ -23,5 +23,21 @@ describe('notepad-web app integration', () => {
     const editor = screen.getByLabelText('Document editor') as HTMLTextAreaElement;
     fireEvent.change(editor, { target: { value: '# Android Ready', selectionStart: 15 } });
     expect(screen.getByText(/3 words/i)).toBeTruthy();
+  });
+
+  it('displays the Notes loading splash on app entry and clears it after launch', async () => {
+    vi.useFakeTimers();
+    render(<App />);
+
+    const splash = screen.getByRole('status', { name: 'Notes loading' });
+    expect(splash).toBeTruthy();
+    expect(within(splash).getByRole('heading', { name: 'Notes' })).toBeTruthy();
+
+    act(() => {
+      vi.advanceTimersByTime(1350);
+    });
+    vi.useRealTimers();
+
+    expect(screen.queryByRole('status', { name: 'Notes loading' })).toBeNull();
   });
 });
