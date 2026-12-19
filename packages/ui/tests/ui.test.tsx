@@ -160,11 +160,22 @@ describe('@notepad/ui components', () => {
     await screen.findByLabelText('Open Notes Folders');
 
     vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: 'To-do' }));
+    const todoLoader = screen.getByRole('status', { name: 'NotePad loading' });
+    expect(todoLoader.className).toContain('route-todo');
+    expect(within(todoLoader).getByText('To-do')).toBeTruthy();
+
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+
     fireEvent.click(screen.getByRole('button', { name: 'Me' }));
 
     const loader = screen.getByRole('status', { name: 'NotePad loading' });
     expect(loader).toBeTruthy();
+    expect(loader.className).toContain('route-me');
     expect(within(loader).getByText('NotePad')).toBeTruthy();
+    expect(within(loader).getByText('Profile')).toBeTruthy();
     expect(within(loader).getByText('Loading...')).toBeTruthy();
 
     act(() => {
