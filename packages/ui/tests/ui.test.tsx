@@ -88,7 +88,7 @@ describe('@notepad/ui components', () => {
     expect(screen.getByText('Ship APK')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Me' }));
-    expect(screen.getByRole('heading', { name: 'Welcome' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Comeon' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Me' })).toBeNull();
     expect(screen.getByText('Offline SQLite')).toBeTruthy();
     expect(screen.getByText('Thank you for using this app')).toBeTruthy();

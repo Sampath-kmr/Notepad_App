@@ -31,7 +31,7 @@ export function MobileMeView() {
               <User size={19} strokeWidth={2.2} />
             </span>
             <div className="me-header-copy">
-              <h1 className="vivo-subscreen-title me-header-title">Welcome</h1>
+              <h1 className="vivo-subscreen-title me-header-title">Comeon</h1>
               <p className="vivo-subscreen-sub me-header-sub">
                 {noteCount} {noteCount === 1 ? 'note' : 'notes'} · {folderCount}{' '}
                 {folderCount === 1 ? 'folder' : 'folders'}
