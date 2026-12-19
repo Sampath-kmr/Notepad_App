@@ -11,13 +11,14 @@ import {
 } from 'lucide-react';
 import type { TodoItem } from '@notepad/core';
 import { useNotepad } from '../NotepadProvider';
+import { PullToRefresh } from './PullToRefresh';
 
 type TodoSort = 'recent' | 'alpha';
 
 const EXIT_ANIMATION_MS = 240;
 
 export function MobileTodoView() {
-  const { state, toggleTodo, deleteTodo, setModal, showToast } = useNotepad();
+  const { state, toggleTodo, deleteTodo, setModal, showToast, refreshWorkspace } = useNotepad();
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [sortMode, setSortMode] = useState<TodoSort>('recent');
@@ -121,7 +122,17 @@ export function MobileTodoView() {
   };
 
   return (
-    <section className="mobile-subscreen todo-subscreen" aria-label="To-do list">
+    <PullToRefresh
+      className="mobile-subscreen todo-subscreen"
+      ariaLabel="To-do list"
+      scrollSelector=".todo-list-scroll"
+      disabled={Boolean(pendingDelete)}
+      refreshLabel="Refreshing to-dos..."
+      onRefresh={async () => {
+        await refreshWorkspace();
+        showPopupToast('To-dos refreshed');
+      }}
+    >
       <header className="vivo-header todo-header">
         <div className="vivo-folder-trigger" style={{ cursor: 'default' }}>
           <span className="vivo-dark-badge todo-badge-anim" aria-hidden="true">
@@ -360,6 +371,6 @@ export function MobileTodoView() {
       >
         <Plus size={26} strokeWidth={2.2} />
       </button>
-    </section>
+    </PullToRefresh>
   );
 }

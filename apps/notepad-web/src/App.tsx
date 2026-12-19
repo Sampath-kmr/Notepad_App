@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Minimize2 } from 'lucide-react';
 import {
   AppLaunchLoader,
@@ -15,11 +15,21 @@ import {
   StatusBar,
   TabTransitionOverlay,
   TitleBar,
+  WelcomeSlidePopup,
   useNotepad,
 } from '@notepad/ui';
 
 function StudioShell() {
   const { state, setDrawerOpen, toggleZenMode } = useNotepad();
+  const [welcomeVisible, setWelcomeVisible] = useState(false);
+
+  const handleLaunchFinish = useCallback(() => {
+    setWelcomeVisible(true);
+  }, []);
+
+  const handleWelcomeDismiss = useCallback(() => {
+    setWelcomeVisible(false);
+  }, []);
 
   // Keep bottom formatting dock anchored cleanly above mobile soft keyboard
   useEffect(() => {
@@ -90,7 +100,8 @@ function StudioShell() {
       </div>
 
       <Modals />
-      <AppLaunchLoader />
+      <AppLaunchLoader onFinish={handleLaunchFinish} />
+      <WelcomeSlidePopup visible={welcomeVisible} durationMs={3000} onDismiss={handleWelcomeDismiss} />
     </div>
   );
 }

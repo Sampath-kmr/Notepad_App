@@ -5,6 +5,34 @@ export const APP_ID = 'com.notepadstudio.app';
 export const SQLITE_DB_NAME = 'notepad_studio.db';
 export const MAX_HISTORY_ENTRIES = 100;
 
+export interface AppUpdateNote {
+  version: string;
+  title: string;
+  summary: string;
+  highlights: string[];
+}
+
+/**
+ * Increment CURRENT_APP_VERSION sequentially on every deployment ('1.1', '1.2', ... 'n.n')
+ * and prepend the matching release note entry to APP_UPDATES so the unread red dot
+ * notifies users once per deployment until clicked.
+ */
+export const CURRENT_APP_VERSION = '1.1';
+
+export const APP_UPDATES: AppUpdateNote[] = [
+  {
+    version: '1.1',
+    title: 'New Update · Version 1.1',
+    summary: 'Smoother animations, quick swipe refresh, and updated mobile controls.',
+    highlights: [
+      'Notes entry splash and 3s Welcome back notification',
+      'Swipe down on Notes, To-do, or Me to refresh',
+      'Editable profile name and centered action hierarchy',
+      'Note card pinning and To-do confirmation popups',
+    ],
+  },
+];
+
 export const THEME_CATALOG: ThemeMeta[] = [
   {
     id: 'mica-light',
