@@ -13,31 +13,37 @@ export function MobileNavigation() {
     <nav className="mobile-nav" aria-label="Mobile navigation">
       <button
         type="button"
-        className={`mobile-nav-btn ${state.activeRoute === 'notes' ? 'active' : ''}`}
+        className={`mobile-nav-btn route-notes ${state.activeRoute === 'notes' ? 'active' : ''}`}
         onClick={() => {
           setRoute('notes');
           setMobilePanel('list');
         }}
       >
-        <FileText size={20} />
+        <span className="mobile-nav-icon-pill" aria-hidden="true">
+          <FileText size={19} />
+        </span>
         <span>Notes</span>
       </button>
 
       <button
         type="button"
-        className={`mobile-nav-btn ${state.activeRoute === 'todo' ? 'active' : ''}`}
+        className={`mobile-nav-btn route-todo ${state.activeRoute === 'todo' ? 'active' : ''}`}
         onClick={() => setRoute('todo')}
       >
-        <CheckCircle2 size={20} />
+        <span className="mobile-nav-icon-pill" aria-hidden="true">
+          <CheckCircle2 size={19} />
+        </span>
         <span>To-do</span>
       </button>
 
       <button
         type="button"
-        className={`mobile-nav-btn ${state.activeRoute === 'me' ? 'active' : ''}`}
+        className={`mobile-nav-btn route-me ${state.activeRoute === 'me' ? 'active' : ''}`}
         onClick={() => setRoute('me')}
       >
-        <User size={20} />
+        <span className="mobile-nav-icon-pill" aria-hidden="true">
+          <User size={19} />
+        </span>
         <span>Me</span>
       </button>
     </nav>
