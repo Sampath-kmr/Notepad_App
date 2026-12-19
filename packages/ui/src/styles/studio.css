@@ -1727,11 +1727,12 @@ body,
 }
 
 .me-header-title {
-  font-size: 21px;
+  font-size: 22px;
   line-height: 1.15;
+  letter-spacing: -0.025em;
   color: var(--text-primary);
   transition: color 240ms ease;
-  animation: meHeaderRise 380ms cubic-bezier(0.16, 1, 0.3, 1) 70ms both;
+  animation: meTitleReveal 420ms cubic-bezier(0.16, 1, 0.3, 1) 70ms both;
 }
 
 .me-header-sub {
@@ -1867,6 +1868,19 @@ body,
   background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 35%, transparent));
   transform-origin: left center;
   animation: meAccentSweep 560ms cubic-bezier(0.22, 1, 0.36, 1) 200ms both;
+}
+
+@keyframes meTitleReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 7px, 0);
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    clip-path: inset(0 0 0 0);
+  }
 }
 
 @keyframes meHeaderRise {
