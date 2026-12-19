@@ -311,16 +311,37 @@ export function MobileMeView() {
           </div>
         </div>
 
-        <div className="me-actions-row me-stagger-4">
-          <button type="button" className="me-action-btn" onClick={() => void openFile()}>
-            <FolderOpen size={15} /> Import File
+        <div className="me-actions-stack me-stagger-4">
+          <button
+            type="button"
+            className="me-action-primary"
+            onClick={() => void openFile()}
+          >
+            <span className="me-action-primary-icon" aria-hidden="true">
+              <FolderOpen size={16} />
+            </span>
+            <span className="me-action-primary-copy">
+              <span className="me-action-primary-title">Import File</span>
+              <span className="me-action-primary-sub">Open .txt or .md notes</span>
+            </span>
           </button>
-          <button type="button" className="me-action-btn" onClick={() => setModal('about')}>
-            <HelpCircle size={15} /> About
-          </button>
-          <button type="button" className="me-action-btn" onClick={resetSettings}>
-            <RotateCcw size={15} /> Reset
-          </button>
+
+          <div className="me-actions-pair">
+            <button
+              type="button"
+              className="me-action-btn me-action-info"
+              onClick={() => setModal('about')}
+            >
+              <HelpCircle size={15} /> About
+            </button>
+            <button
+              type="button"
+              className="me-action-btn me-action-reset"
+              onClick={resetSettings}
+            >
+              <RotateCcw size={15} /> Reset
+            </button>
+          </div>
         </div>
 
         <p className="me-footer-note">Thank you for using this app</p>
