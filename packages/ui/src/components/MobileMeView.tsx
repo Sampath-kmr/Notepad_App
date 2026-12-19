@@ -1,7 +1,13 @@
-import { FolderOpen, HelpCircle } from 'lucide-react';
+import { FolderOpen, HelpCircle, Sparkles, User } from 'lucide-react';
 import type { FontFamilyId } from '@notepad/shared';
 import { useNotepad } from '../NotepadProvider';
 import { ThemeSelector } from './ThemeSelector';
+
+function getTimeGreeting(hour: number): string {
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
 
 export function MobileMeView() {
   const {
@@ -12,14 +18,42 @@ export function MobileMeView() {
     setModal,
   } = useNotepad();
 
+  const noteCount = state.tabs.length;
+  const folderCount = state.folders.length;
+  const greeting = getTimeGreeting(new Date().getHours());
+
   return (
     <section className="mobile-subscreen" aria-label="Me and Preferences">
-      <header className="vivo-subscreen-header">
-        <div>
-          <h1 className="vivo-subscreen-title">Me</h1>
-          <p className="vivo-subscreen-sub">
-            {state.tabs.length} notes · {state.folders.length} folders · Offline SQLite
-          </p>
+      <header className="vivo-subscreen-header me-header">
+        <div className="me-header-top">
+          <div className="me-header-identity">
+            <span className="vivo-me-badge" aria-hidden="true">
+              <User size={19} strokeWidth={2.2} />
+            </span>
+            <div className="me-header-copy">
+              <h1 className="vivo-subscreen-title me-header-title">Welcome</h1>
+              <p className="vivo-subscreen-sub me-header-sub">
+                {noteCount} {noteCount === 1 ? 'note' : 'notes'} · {folderCount}{' '}
+                {folderCount === 1 ? 'folder' : 'folders'}
+              </p>
+            </div>
+          </div>
+
+          <span className="me-status-pill" aria-label="Offline SQLite storage">
+            <span className="me-status-dot" aria-hidden="true" />
+            Offline SQLite
+          </span>
+        </div>
+
+        <div className="me-welcome-banner" role="status" aria-live="polite">
+          <div className="me-welcome-row">
+            <span className="me-welcome-heading">
+              <Sparkles size={14} className="me-welcome-icon" aria-hidden="true" />
+              <span className="me-welcome-chip">{greeting}</span>
+            </span>
+            <p className="me-welcome-sub">Your workspace is ready — private &amp; offline.</p>
+          </div>
+          <span className="me-welcome-bar" aria-hidden="true" />
         </div>
       </header>
 
