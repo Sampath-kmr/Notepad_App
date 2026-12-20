@@ -107,10 +107,38 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat <<'EOF' > "$HOME/.gradle/init.d/maven-mirror.gradle"
+          beforeSettings { settings ->
+              settings.pluginManagement {
+                  repositories {
+                      maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }
+                      gradlePluginPortal()
+                      google()
+                      mavenCentral()
+                  }
+              }
+          }
+          allprojects {
+              repositories {
+                  maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }
+              }
+          }
+          EOF
+
           chmod +x apps/notepad-web/android/gradlew
           cd apps/notepad-web/android
-          if ! ./gradlew assembleDebug --no-daemon > /tmp/gradle.log 2>&1; then
-            cat /tmp/gradle.log
+          BUILT=false
+          for attempt in 1 2 3; do
+            if ./gradlew assembleDebug --no-daemon > /tmp/gradle.log 2>&1; then
+              BUILT=true
+              break
+            fi
+            echo "Gradle attempt $attempt failed; waiting 15s before retry..."
+            sleep 15
+          done
+          cat /tmp/gradle.log
+          if [ "$BUILT" != "true" ]; then
             ERR_TAIL=$(sed -n '/\* What went wrong:/,/\* Try:/p' /tmp/gradle.log | head -n 15 | tr '\n' ' ')
             if [ -z "$ERR_TAIL" ]; then
               ERR_TAIL=$(tail -n 15 /tmp/gradle.log | tr '\n' ' ')
@@ -118,7 +146,6 @@ jobs:
             echo "::error::Gradle assembleDebug failed: $ERR_TAIL"
             exit 1
           fi
-          cat /tmp/gradle.log
 
       - name: Prepare APK asset
         run: |
