@@ -20,9 +20,13 @@ export interface TodoItem {
   text: string;
   completed: boolean;
   dueLabel?: string;
+  dueAt?: number | null;
+  remindedAt?: number | null;
   overdue?: boolean;
   color: FolderColor;
   createdAt: number;
+  updatedAt?: number;
+  deletedAt?: number | null;
 }
 
 export interface DocumentTab {
@@ -37,6 +41,7 @@ export interface DocumentTab {
   cardColor: FolderColor;
   createdAt: number;
   updatedAt: number;
+  deletedAt?: number | null;
   undoStack: HistorySnapshot[];
   redoStack: HistorySnapshot[];
 }
@@ -49,18 +54,32 @@ export interface DocumentValidationResult {
 export function createTodoItem(
   text: string,
   id?: string,
-  options?: { dueLabel?: string; overdue?: boolean; color?: FolderColor; completed?: boolean },
+  options?: {
+    dueLabel?: string;
+    dueAt?: number | null;
+    remindedAt?: number | null;
+    overdue?: boolean;
+    color?: FolderColor;
+    completed?: boolean;
+    createdAt?: number;
+    updatedAt?: number;
+    deletedAt?: number | null;
+  },
 ): TodoItem {
   const palette: FolderColor[] = ['blue', 'green', 'yellow', 'pink'];
-  const now = Date.now();
+  const now = options?.createdAt ?? Date.now();
   return {
     id: id ?? generateId(),
     text: text.trim(),
     completed: options?.completed ?? false,
     dueLabel: options?.dueLabel,
+    dueAt: options?.dueAt ?? null,
+    remindedAt: options?.remindedAt ?? null,
     overdue: options?.overdue ?? false,
     color: options?.color ?? palette[now % palette.length],
     createdAt: now,
+    updatedAt: options?.updatedAt ?? now,
+    deletedAt: options?.deletedAt ?? null,
   };
 }
 
@@ -91,6 +110,7 @@ export function createDocumentTab(partial?: Partial<DocumentTab>): DocumentTab {
     cardColor: partial?.cardColor ?? CARD_COLOR_CYCLE[now % CARD_COLOR_CYCLE.length],
     createdAt: partial?.createdAt ?? now,
     updatedAt: partial?.updatedAt ?? now,
+    deletedAt: partial?.deletedAt ?? null,
     undoStack: partial?.undoStack ?? [],
     redoStack: partial?.redoStack ?? [],
   };
@@ -123,7 +143,7 @@ export function normalizeLineEndings(content: string, lineEnding: LineEnding): s
     : content.replace(/\r\n/g, '\n');
 }
 
-export type FolderFilter = 'all' | 'uncategorized' | string;
+export type FolderFilter = 'all' | 'uncategorized' | 'trash' | string;
 
 export function getDescendantFolderIds(folderId: string, folders: NoteFolder[]): Set<string> {
   const result = new Set<string>([folderId]);
@@ -145,10 +165,14 @@ export function filterDocumentsByFolder(
   filter: FolderFilter,
   folders: NoteFolder[],
 ): DocumentTab[] {
-  if (filter === 'all') return tabs;
-  if (filter === 'uncategorized') return tabs.filter((t) => !t.folderId);
+  if (filter === 'trash') {
+    return tabs.filter((t) => Boolean(t.deletedAt));
+  }
+  const active = tabs.filter((t) => !t.deletedAt);
+  if (filter === 'all') return active;
+  if (filter === 'uncategorized') return active.filter((t) => !t.folderId);
   const allowed = getDescendantFolderIds(filter, folders);
-  return tabs.filter((t) => t.folderId !== null && allowed.has(t.folderId));
+  return active.filter((t) => t.folderId !== null && allowed.has(t.folderId));
 }
 
 export function countDocumentsInFolder(
@@ -157,4 +181,146 @@ export function countDocumentsInFolder(
   folders: NoteFolder[],
 ): number {
   return filterDocumentsByFolder(tabs, filter, folders).length;
+}
+
+export function buildSearchSnippet(content: string, query: string, maxLength = 96): string {
+  const trimmedQuery = query.trim();
+  if (trimmedQuery) {
+    const lower = content.toLowerCase();
+    const idx = lower.indexOf(trimmedQuery.toLowerCase());
+    if (idx !== -1) {
+      const start = Math.max(0, idx - 26);
+      const end = Math.min(content.length, start + maxLength);
+      const slice = content.slice(start, end).replace(/\s+/g, ' ').trim();
+      const prefix = start > 0 ? '…' : '';
+      const suffix = end < content.length ? '…' : '';
+      return `${prefix}${slice}${suffix}`;
+    }
+  }
+
+  return (
+    content
+      .split('\n')
+      .map((l) => l.trim())
+      .find((l) => l.length > 0 && !l.startsWith('#')) ?? 'No additional text'
+  );
+}
+
+export interface WorkspaceBackupData {
+  app: 'notepad-studio';
+  version: 1;
+  exportedAt: number;
+  profileName?: string;
+  tabs: DocumentTab[];
+  folders: NoteFolder[];
+  todos: TodoItem[];
+  settings?: Record<string, unknown>;
+}
+
+export function parseWorkspaceBackup(rawJson: string): WorkspaceBackupData {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error('Backup file is not valid JSON.');
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Backup file format is invalid.');
+  }
+
+  const record = parsed as Record<string, unknown>;
+  const rawTabs = Array.isArray(record.tabs) ? record.tabs : null;
+  if (!rawTabs) {
+    throw new Error('Backup file is missing notes data.');
+  }
+
+  const tabs: DocumentTab[] = rawTabs
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((item) =>
+      createDocumentTab({
+        id: typeof item.id === 'string' ? item.id : undefined,
+        title: typeof item.title === 'string' ? item.title : 'Untitled.txt',
+        content: typeof item.content === 'string' ? item.content : '',
+        savedContent:
+          typeof item.savedContent === 'string'
+            ? item.savedContent
+            : typeof item.content === 'string'
+              ? item.content
+              : '',
+        cursorOffset: typeof item.cursorOffset === 'number' ? item.cursorOffset : 0,
+        lineEnding: item.lineEnding === 'CRLF' ? 'CRLF' : 'LF',
+        pinned: Boolean(item.pinned),
+        folderId: typeof item.folderId === 'string' ? item.folderId : null,
+        cardColor:
+          item.cardColor === 'blue' ||
+          item.cardColor === 'pink' ||
+          item.cardColor === 'green' ||
+          item.cardColor === 'purple'
+            ? item.cardColor
+            : 'yellow',
+        createdAt: typeof item.createdAt === 'number' ? item.createdAt : Date.now(),
+        updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : Date.now(),
+        deletedAt: typeof item.deletedAt === 'number' ? item.deletedAt : null,
+      }),
+    );
+
+  const rawFolders = Array.isArray(record.folders) ? record.folders : [];
+  const folders: NoteFolder[] = rawFolders
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((item) =>
+      createNoteFolder({
+        id: typeof item.id === 'string' ? item.id : undefined,
+        name: typeof item.name === 'string' ? item.name : 'Folder',
+        color:
+          item.color === 'blue' ||
+          item.color === 'pink' ||
+          item.color === 'green' ||
+          item.color === 'purple'
+            ? item.color
+            : 'yellow',
+        parentId: typeof item.parentId === 'string' ? item.parentId : null,
+        createdAt: typeof item.createdAt === 'number' ? item.createdAt : Date.now(),
+      }),
+    );
+
+  const rawTodos = Array.isArray(record.todos) ? record.todos : [];
+  const todos: TodoItem[] = rawTodos
+    .filter(
+      (item): item is Record<string, unknown> =>
+        Boolean(item && typeof item === 'object' && typeof item.text === 'string' && item.text.trim()),
+    )
+    .map((item) =>
+      createTodoItem(String(item.text), typeof item.id === 'string' ? item.id : undefined, {
+        completed: Boolean(item.completed),
+        dueLabel: typeof item.dueLabel === 'string' ? item.dueLabel : undefined,
+        dueAt: typeof item.dueAt === 'number' ? item.dueAt : null,
+        remindedAt: typeof item.remindedAt === 'number' ? item.remindedAt : null,
+        overdue: Boolean(item.overdue),
+        color:
+          item.color === 'blue' ||
+          item.color === 'pink' ||
+          item.color === 'green' ||
+          item.color === 'purple'
+            ? item.color
+            : 'blue',
+        createdAt: typeof item.createdAt === 'number' ? item.createdAt : Date.now(),
+        updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : Date.now(),
+        deletedAt: typeof item.deletedAt === 'number' ? item.deletedAt : null,
+      }),
+    );
+
+  return {
+    app: 'notepad-studio',
+    version: 1,
+    exportedAt: typeof record.exportedAt === 'number' ? record.exportedAt : Date.now(),
+    profileName: typeof record.profileName === 'string' ? record.profileName : undefined,
+    tabs,
+    folders,
+    todos,
+    settings:
+      record.settings && typeof record.settings === 'object'
+        ? (record.settings as Record<string, unknown>)
+        : undefined,
+  };
 }

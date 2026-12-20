@@ -21,9 +21,39 @@ export interface AppUpdateNote {
  * and prepend the matching release note entry to APP_UPDATES so the unread red dot
  * notifies users once per deployment until clicked.
  */
-export const CURRENT_APP_VERSION = '1.6';
+export const CURRENT_APP_VERSION = '1.9';
 
 export const APP_UPDATES: AppUpdateNote[] = [
+  {
+    version: '1.9',
+    title: 'New Update · Version 1.9',
+    summary: 'Fix(pf) alignment footer.',
+    highlights: [
+      'Mobile UI visual polish, theme colors, and transitions',
+      'Remove duplicate footer properties in studio.css',
+    ],
+  },
+  {
+    version: '1.8',
+    title: 'New Update · Version 1.8',
+    summary: 'Add in app background APK updater and Profile Update button.',
+    highlights: [
+      'Automated Android APK release build pipeline',
+      'In-app Android APK update checker and download popup',
+      'Profile (Me) screen styling and controls',
+      'Mobile UI visual polish, theme colors, and transitions',
+    ],
+  },
+  {
+    version: '1.7',
+    title: 'New Update · Version 1.7',
+    summary: 'Replace Offline SQLite badge with conditional APK Update button.',
+    highlights: [
+      'In-app Android APK update checker and download popup',
+      'Profile (Me) screen styling and controls',
+      'Mobile UI visual polish, theme colors, and transitions',
+    ],
+  },
   {
     version: '1.6',
     title: 'New Update · Version 1.6',

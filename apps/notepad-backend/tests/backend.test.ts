@@ -47,5 +47,38 @@ describe('@notepad/backend', () => {
 
     const delRes = await fetch(`${baseUrl}/api/notes/doc-1`, { method: 'DELETE' });
     expect(delRes.status).toBe(200);
+
+    // Workspace-isolated sync with folders and todos
+    const roomSync = await fetch(`${baseUrl}/api/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Sync-Key': 'room-alpha' },
+      body: JSON.stringify({
+        notes: [
+          {
+            id: 'room-doc-1',
+            title: 'Private Room Note',
+            content: 'Synced across devices',
+            lineEnding: 'LF',
+            folderId: 'f1',
+            cardColor: 'blue',
+            updatedAt: Date.now(),
+          },
+        ],
+        folders: [{ id: 'f1', name: 'Synced Folder', color: 'blue', createdAt: 100 }],
+        todos: [{ id: 't1', text: 'Synced Todo', completed: false, color: 'green', createdAt: 100 }],
+      }),
+    });
+    const roomData = (await roomSync.json()) as {
+      notes: Array<{ id: string }>;
+      folders: Array<{ id: string }>;
+      todos: Array<{ id: string }>;
+    };
+    expect(roomData.notes).toHaveLength(1);
+    expect(roomData.folders).toHaveLength(1);
+    expect(roomData.todos).toHaveLength(1);
+
+    // Default namespace remains isolated from room-alpha
+    const defaultList = await (await fetch(`${baseUrl}/api/notes`)).json() as { notes: unknown[] };
+    expect(defaultList.notes).toHaveLength(0);
   });
 });

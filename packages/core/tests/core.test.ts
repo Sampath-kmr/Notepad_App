@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildSearchSnippet,
   computeCursorPosition,
   computeDocumentStats,
   createDocumentTab,
+  createNoteFolder,
+  createTodoItem,
+  filterDocumentsByFolder,
   findAllMatches,
   getOffsetForLine,
   isTabDirty,
+  parseWorkspaceBackup,
   renderMarkdownToHtml,
   replaceAllMatches,
   validateDocument,
@@ -35,6 +40,44 @@ describe('@notepad/core', () => {
       wholeWord: true,
     });
     expect(replaced).toEqual({ nextContent: 'baz bar baz', count: 2 });
-    expect(renderMarkdownToHtml('# Heading')).toContain('<h1>Heading</h1>');
+    const html = renderMarkdownToHtml('# Heading\n- [ ] Task one\n- [x] Done\n~~old~~\n1. Step');
+    expect(html).toContain('<h1>Heading</h1>');
+    expect(html).toContain('md-check-item open');
+    expect(html).toContain('md-check-item done');
+    expect(html).toContain('<del>old</del>');
+    expect(html).toContain('<ol>');
+  });
+
+  it('filters trashed notes, builds search snippets, and validates backups', () => {
+    const folder = createNoteFolder({ id: 'f1', name: 'Work' });
+    const activeDoc = createDocumentTab({
+      id: 'd1',
+      title: 'Meeting',
+      content: 'Intro line\nSecond line with important keyword inside the middle of the paragraph.',
+      folderId: 'f1',
+    });
+    const trashedDoc = createDocumentTab({
+      id: 'd2',
+      title: 'Old Draft',
+      deletedAt: 123456,
+    });
+
+    expect(filterDocumentsByFolder([activeDoc, trashedDoc], 'all', [folder])).toHaveLength(1);
+    expect(filterDocumentsByFolder([activeDoc, trashedDoc], 'trash', [folder])).toHaveLength(1);
+    expect(buildSearchSnippet(activeDoc.content, 'keyword')).toContain('keyword');
+
+    const backup = parseWorkspaceBackup(
+      JSON.stringify({
+        tabs: [activeDoc],
+        folders: [folder],
+        todos: [createTodoItem('Buy milk', 'td1')],
+        profileName: 'sam-dev',
+      }),
+    );
+    expect(backup.tabs).toHaveLength(1);
+    expect(backup.folders).toHaveLength(1);
+    expect(backup.todos).toHaveLength(1);
+    expect(backup.profileName).toBe('sam-dev');
+    expect(() => parseWorkspaceBackup('not json')).toThrow();
   });
 });

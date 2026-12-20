@@ -7,6 +7,7 @@ import {
   HelpCircle,
   SquarePen,
   StickyNote,
+  Trash2,
 } from 'lucide-react';
 import { countDocumentsInFolder, type FolderColor, type NoteFolder } from '@notepad/core';
 import { useNotepad } from '../NotepadProvider';
@@ -57,6 +58,7 @@ export function MobileFoldersDrawer() {
 
   const allCount = countDocumentsInFolder(state.tabs, 'all', state.folders);
   const uncategorizedCount = countDocumentsInFolder(state.tabs, 'uncategorized', state.folders);
+  const trashCount = countDocumentsInFolder(state.tabs, 'trash', state.folders);
 
   const toggleExpand = (folderId: string) => {
     setExpandedParents((prev) => ({ ...prev, [folderId]: !prev[folderId] }));
@@ -119,6 +121,25 @@ export function MobileFoldersDrawer() {
             </span>
             <span className="drawer-row-right">
               <span className="drawer-count">{uncategorizedCount}</span>
+              <ChevronRight size={16} className="drawer-chevron" />
+            </span>
+          </button>
+
+          <div className="drawer-divider" />
+
+          <button
+            type="button"
+            className={`drawer-row ${state.selectedFolder === 'trash' ? 'active' : ''}`}
+            onClick={() => selectFolder('trash')}
+          >
+            <span className="drawer-row-left">
+              <span className="smart-badge smart-trash" aria-hidden="true">
+                <Trash2 size={15} />
+              </span>
+              <span className="drawer-row-label">Trash</span>
+            </span>
+            <span className="drawer-row-right">
+              <span className="drawer-count">{trashCount}</span>
               <ChevronRight size={16} className="drawer-chevron" />
             </span>
           </button>

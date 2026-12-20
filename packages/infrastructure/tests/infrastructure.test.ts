@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createDocumentTab } from '@notepad/core';
+import { createDocumentTab, createNoteFolder, createTodoItem } from '@notepad/core';
 import {
   CapacitorNativePlatformAdapter,
+  CloudSyncClient,
   MemoryKeyValueStorage,
   SessionStorageAdapter,
   SqliteDocumentRepository,
@@ -121,5 +122,58 @@ describe('@notepad/infrastructure', () => {
       ),
     ).toBe(false);
     expect(await failingAdapter.downloadAndInstallApk('http://insecure.example.com/app.apk')).toBe(false);
+  });
+
+  it('persists todos in SqliteDocumentRepository and syncs workspace via CloudSyncClient', async () => {
+    const mem = new MemoryKeyValueStorage();
+    const legacySession = new SessionStorageAdapter(mem);
+    legacySession.setJSON('todos_v1', [createTodoItem('Legacy Task', 'legacy-1')]);
+
+    const repo = new SqliteDocumentRepository(mem);
+    const migrated = await repo.listTodos();
+    expect(migrated).toHaveLength(1);
+    expect(migrated[0].text).toBe('Legacy Task');
+
+    const extraTodo = createTodoItem('Scheduled Task', 'td-2', { dueAt: 999999 });
+    await repo.saveTodo(extraTodo);
+    expect(await repo.listTodos()).toHaveLength(2);
+    await repo.deleteTodo('legacy-1');
+    expect(await repo.listTodos()).toHaveLength(1);
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        synced: 1,
+        serverTime: 1234567,
+        notes: [
+          {
+            id: 'remote-1',
+            title: 'From Cloud',
+            content: 'Synced note',
+            lineEnding: 'LF',
+            updatedAt: 9999999,
+          },
+        ],
+        folders: [{ id: 'fld-1', name: 'Cloud Folder', color: 'blue', createdAt: 100 }],
+        todos: [{ id: 'td-cloud', text: 'Cloud Todo', completed: false, color: 'green', createdAt: 100 }],
+      }),
+    });
+    const client = new CloudSyncClient({ fetchFn: fetchMock as unknown as typeof fetch });
+    const result = await client.syncWorkspace({
+      serverUrl: 'http://localhost:4100/',
+      syncKey: 'my-room-key',
+      tabs: [createDocumentTab({ id: 'local-1', title: 'Local', updatedAt: 1 })],
+      folders: [createNoteFolder({ id: 'fld-1', name: 'Cloud Folder' })],
+      todos: [extraTodo],
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:4100/api/sync',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'X-Sync-Key': 'my-room-key' }),
+      }),
+    );
+    expect(result.tabs[0].title).toBe('From Cloud');
+    expect(result.todos[0].text).toBe('Cloud Todo');
   });
 });
