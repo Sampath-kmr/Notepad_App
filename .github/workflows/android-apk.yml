@@ -90,8 +90,10 @@ jobs:
 
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > /tmp/notepad-signing.keystore
-            if ! keytool -list -keystore /tmp/notepad-signing.keystore -alias "$ANDROID_KEY_ALIAS" -storepass "$ANDROID_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
-              echo "::error::Failed to verify ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS. Re-copy base64 of C:\\Users\\sampa\\notepad-release.jks and verify the exact alias ('notepad') and password."
+            KS_BYTES=$(wc -c < /tmp/notepad-signing.keystore)
+            echo "Decoded keystore bytes: $KS_BYTES"
+            if ! KEYTOOL_OUT=$(keytool -list -keystore /tmp/notepad-signing.keystore -alias "$ANDROID_KEY_ALIAS" -storepass "$ANDROID_KEYSTORE_PASSWORD" 2>&1); then
+              echo "::error::Keystore verify failed (${KS_BYTES} bytes): ${KEYTOOL_OUT//$'\n'/ | }"
               exit 1
             fi
             echo "ANDROID_KEYSTORE_PATH=/tmp/notepad-signing.keystore" >> "$GITHUB_ENV"
