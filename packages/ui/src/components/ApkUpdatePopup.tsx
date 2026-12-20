@@ -13,6 +13,7 @@ export function ApkUpdatePopup({ ready = true }: ApkUpdatePopupProps) {
   const {
     state,
     apkUpdate,
+    apkUpdateManual,
     dismissApkUpdate,
     downloadApkUpdate,
     registerOverlayBackHandler,
@@ -21,7 +22,7 @@ export function ApkUpdatePopup({ ready = true }: ApkUpdatePopupProps) {
   const exitTimerRef = useRef<number | null>(null);
 
   const visible =
-    ready &&
+    (ready || apkUpdateManual) &&
     apkUpdate !== null &&
     state.activeModal === 'none' &&
     !state.isDrawerOpen &&

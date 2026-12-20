@@ -96,7 +96,8 @@ describe('@notepad/ui components', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Me' }));
     expect(screen.getByRole('heading', { name: 'Comeon' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Me' })).toBeNull();
-    expect(screen.getByText('Offline SQLite')).toBeTruthy();
+    expect(screen.queryByText('Offline SQLite')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Update to version/i })).toBeNull();
     expect(screen.getByText('Thank you for using this app')).toBeTruthy();
     expect(screen.getByText(`Version ${CURRENT_APP_VERSION}`)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Obsidian Dark/i }));
@@ -465,6 +466,13 @@ describe('@notepad/ui components', () => {
     vi.useRealTimers();
     expect(window.localStorage.getItem('notepad_dismissed_apk_version')).toBe('1.5');
 
+    // Top-right Update button remains visible in Me until user updates, and re-opens the popup
+    fireEvent.click(screen.getByRole('button', { name: 'Me' }));
+    const meUpdateBtn = screen.getByRole('button', { name: 'Update to version 1.5' });
+    expect(meUpdateBtn).toBeTruthy();
+    fireEvent.click(meUpdateBtn);
+    expect(screen.getByRole('dialog', { name: 'New APK Update Available' })).toBeTruthy();
+
     cleanup();
     render(
       <NotepadProvider nativePlatformOverride={mockPlatform}>
@@ -474,5 +482,7 @@ describe('@notepad/ui components', () => {
     );
     await screen.findByLabelText('Open Notes Folders');
     expect(screen.queryByRole('dialog', { name: 'New APK Update Available' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Me' }));
+    expect(screen.getByRole('button', { name: 'Update to version 1.5' })).toBeTruthy();
   });
 });
