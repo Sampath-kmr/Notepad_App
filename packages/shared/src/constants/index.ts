@@ -21,9 +21,18 @@ export interface AppUpdateNote {
  * and prepend the matching release note entry to APP_UPDATES so the unread red dot
  * notifies users once per deployment until clicked.
  */
-export const CURRENT_APP_VERSION = '1.5';
+export const CURRENT_APP_VERSION = '1.6';
 
 export const APP_UPDATES: AppUpdateNote[] = [
+  {
+    version: '1.6',
+    title: 'New Update · Version 1.6',
+    summary: 'Automated Android APK release build pipeline and 1 more improvement.',
+    highlights: [
+      'Automated Android APK release build pipeline',
+      'Add versionCode bumping and fixed CI APK signing',
+    ],
+  },
   {
     version: '1.5',
     title: 'New Update · Version 1.5',
