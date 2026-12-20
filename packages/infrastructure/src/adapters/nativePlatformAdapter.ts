@@ -1,11 +1,132 @@
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { Share } from '@capacitor/share';
-import type { NativePlatformPort } from '@notepad/application';
+import type { ApkUpdateInfo, NativePlatformPort } from '@notepad/application';
+import {
+  ANDROID_APK_LATEST_DOWNLOAD_URL,
+  GITHUB_RELEASES_API_URL,
+  extractReleaseBullets,
+  isNewerAppVersion,
+  normalizeVersionString,
+} from '@notepad/shared';
+
+interface GitHubReleaseAssetPayload {
+  name?: string;
+  browser_download_url?: string;
+}
+
+interface GitHubReleasePayload {
+  tag_name?: string;
+  body?: string;
+  html_url?: string;
+  draft?: boolean;
+  prerelease?: boolean;
+  assets?: GitHubReleaseAssetPayload[];
+}
+
+export interface CapacitorNativePlatformOptions {
+  isNativeAndroidOverride?: () => boolean;
+  fetchFn?: typeof fetch;
+  timeoutMs?: number;
+}
+
+const DEFAULT_UPDATE_TIMEOUT_MS = 4500;
 
 export class CapacitorNativePlatformAdapter implements NativePlatformPort {
+  private readonly isNativeAndroidOverride?: () => boolean;
+  private readonly fetchFn?: typeof fetch;
+  private readonly timeoutMs: number;
+
+  constructor(options: CapacitorNativePlatformOptions = {}) {
+    this.isNativeAndroidOverride = options.isNativeAndroidOverride;
+    this.fetchFn = options.fetchFn;
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_UPDATE_TIMEOUT_MS;
+  }
+
   isNativeAndroid(): boolean {
+    if (this.isNativeAndroidOverride) {
+      return this.isNativeAndroidOverride();
+    }
     return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+  }
+
+  async checkForApkUpdate(currentVersion: string): Promise<ApkUpdateInfo | null> {
+    if (!this.isNativeAndroid()) return null;
+
+    const fetcher = this.fetchFn ?? (typeof fetch === 'function' ? fetch : null);
+    if (!fetcher) return null;
+
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer =
+      controller && typeof setTimeout === 'function'
+        ? setTimeout(() => controller.abort(), this.timeoutMs)
+        : null;
+
+    try {
+      const response = await fetcher(GITHUB_RELEASES_API_URL, {
+        headers: { Accept: 'application/vnd.github+json' },
+        signal: controller?.signal,
+      });
+      if (!response.ok) return null;
+
+      const data = (await response.json()) as GitHubReleasePayload | null;
+      if (!data || data.draft || data.prerelease || !data.tag_name) {
+        return null;
+      }
+
+      const latestVersion = normalizeVersionString(data.tag_name);
+      if (!latestVersion || !isNewerAppVersion(latestVersion, currentVersion)) {
+        return null;
+      }
+
+      const apkAsset = data.assets?.find(
+        (asset) =>
+          typeof asset.name === 'string' &&
+          asset.name.toLowerCase().endsWith('.apk') &&
+          typeof asset.browser_download_url === 'string' &&
+          /^https:\/\//i.test(asset.browser_download_url),
+      );
+
+      const downloadUrl = apkAsset?.browser_download_url ?? ANDROID_APK_LATEST_DOWNLOAD_URL;
+      const releaseUrl =
+        typeof data.html_url === 'string' && /^https:\/\//i.test(data.html_url)
+          ? data.html_url
+          : downloadUrl;
+
+      const parsedNotes = typeof data.body === 'string' ? extractReleaseBullets(data.body, 4) : [];
+      const notes =
+        parsedNotes.length > 0
+          ? parsedNotes
+          : [`Includes the latest NotePad Studio v${latestVersion} improvements and fixes.`];
+
+      return {
+        version: latestVersion,
+        downloadUrl,
+        releaseUrl,
+        notes,
+      };
+    } catch {
+      return null;
+    } finally {
+      if (timer !== null && typeof clearTimeout === 'function') {
+        clearTimeout(timer);
+      }
+    }
+  }
+
+  openExternalUrl(url: string): void {
+    if (!/^https?:\/\//i.test(url) || typeof window === 'undefined') return;
+    const opened = window.open(url, '_blank', 'noopener,noreferrer');
+    if (!opened && typeof document !== 'undefined') {
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+      anchor.style.display = 'none';
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+    }
   }
 
   async shareDocument(title: string, content: string): Promise<boolean> {

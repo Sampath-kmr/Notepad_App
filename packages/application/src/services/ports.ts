@@ -28,8 +28,17 @@ export interface FileSystemPort {
   clearHandle(tabId: string): void;
 }
 
+export interface ApkUpdateInfo {
+  version: string;
+  downloadUrl: string;
+  releaseUrl: string;
+  notes: string[];
+}
+
 export interface NativePlatformPort {
   isNativeAndroid(): boolean;
   shareDocument(title: string, content: string): Promise<boolean>;
   registerBackButton(handler: () => boolean): () => void;
+  checkForApkUpdate(currentVersion: string): Promise<ApkUpdateInfo | null>;
+  openExternalUrl(url: string): void;
 }

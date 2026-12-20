@@ -9,6 +9,14 @@
   --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
   --font-serif: 'Newsreader', Georgia, serif;
+  --mobile-top-safe: max(20px, calc(env(safe-area-inset-top, 0px) + 12px));
+  --mobile-top-safe-compact: max(16px, calc(env(safe-area-inset-top, 0px) + 10px));
+}
+
+[data-platform='android'] {
+  /* Ensure top headers sit cleanly below Android status-bar icons even when inset resolves to 0px */
+  --mobile-top-safe: max(38px, calc(env(safe-area-inset-top, 0px) + 14px));
+  --mobile-top-safe-compact: max(34px, calc(env(safe-area-inset-top, 0px) + 12px));
 }
 
 html,
@@ -84,7 +92,7 @@ body,
     display: flex;
     flex-direction: column;
     background: var(--bg-app);
-    padding: max(14px, env(safe-area-inset-top)) 14px max(18px, env(safe-area-inset-bottom));
+    padding: var(--mobile-top-safe) 14px max(18px, env(safe-area-inset-bottom));
     transform: translate3d(-18%, 0, 0);
     opacity: 0;
     transition:
@@ -458,7 +466,7 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: max(14px, env(safe-area-inset-top)) 16px 12px;
+  padding: var(--mobile-top-safe) 16px 12px;
   background: var(--bg-canvas);
 }
 
@@ -696,6 +704,15 @@ body,
   font-size: 12px;
   line-height: 1.35;
   color: var(--text-secondary);
+}
+
+.notif-whatsnew-label {
+  margin: 4px 0 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent);
 }
 
 .notif-card-points {
@@ -2255,7 +2272,7 @@ body,
 /* Post-Launch "Welcome back" Slide Notification */
 .welcome-toast-wrap {
   position: fixed;
-  top: max(14px, env(safe-area-inset-top));
+  top: var(--mobile-top-safe);
   left: 50%;
   transform: translate3d(-50%, 0, 0);
   z-index: 92;
@@ -2550,7 +2567,7 @@ body,
   justify-content: space-between;
   gap: 8px;
   min-height: 48px;
-  padding: max(8px, env(safe-area-inset-top)) 10px 4px;
+  padding: var(--mobile-top-safe-compact) 10px 4px;
   background: var(--bg-canvas);
 }
 
@@ -2750,7 +2767,7 @@ body,
 }
 
 .vivo-subscreen-header {
-  padding: max(16px, env(safe-area-inset-top)) 18px 10px;
+  padding: var(--mobile-top-safe) 18px 10px;
 }
 
 .vivo-subscreen-title {
@@ -3417,7 +3434,7 @@ body,
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: max(14px, env(safe-area-inset-top)) 16px 14px;
+  padding: var(--mobile-top-safe) 16px 14px;
   background: linear-gradient(
     180deg,
     color-mix(in srgb, var(--me-accent) 6%, var(--bg-canvas)) 0%,
@@ -4217,20 +4234,33 @@ body,
   border-color: color-mix(in srgb, #dc2626 38%, transparent);
 }
 
-.me-footer-note {
-  margin: auto 0 0;
-  padding: 10px 0 2px;
+.me-footer {
+  margin: 6px 0 0;
+  padding: 4px 0 6px;
   text-align: center;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #2563eb;
-  letter-spacing: 0.015em;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
   animation: meHeaderRise 420ms cubic-bezier(0.22, 1, 0.36, 1) 200ms both;
 }
 
-[data-theme='obsidian-dark'] .me-footer-note,
-[data-theme='midnight-nord'] .me-footer-note {
-  color: #60a5fa;
+.me-footer-note {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  letter-spacing: 0.015em;
+}
+
+.me-footer-version {
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  opacity: 0.85;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -4250,6 +4280,7 @@ body,
   .me-stagger-4,
   .me-rename-backdrop,
   .me-rename-sheet,
+  .me-footer,
   .me-footer-note {
     animation: none;
   }
@@ -4908,4 +4939,192 @@ body,
   color: var(--text-primary);
   font-size: 12px;
   cursor: pointer;
+}
+
+/* Android APK Update Popup */
+.apk-update-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 88;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 16px 14px max(22px, env(safe-area-inset-bottom));
+  background: rgba(15, 23, 42, 0.36);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  animation: apkBackdropIn 220ms ease both;
+  transition: opacity 220ms ease;
+}
+
+.apk-update-backdrop.is-leaving {
+  opacity: 0;
+}
+
+.apk-update-card {
+  width: min(380px, 100%);
+  border-radius: 22px;
+  padding: 16px 16px 15px;
+  background: var(--bg-overlay);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border-subtle));
+  box-shadow: 0 22px 48px rgba(15, 23, 42, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: apkCardSlideIn 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition:
+    opacity 220ms ease,
+    transform 220ms cubic-bezier(0.4, 0, 1, 1);
+}
+
+.apk-update-card.is-leaving {
+  opacity: 0;
+  transform: translate3d(0, 18px, 0) scale(0.96);
+}
+
+.apk-update-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.apk-update-badge-wrap {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.apk-update-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.apk-update-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+
+.apk-update-versions {
+  margin-top: 3px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.apk-update-new-pill {
+  padding: 1.5px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-on-accent);
+  background: var(--accent);
+}
+
+.apk-update-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.apk-update-close:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.apk-update-body {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg-surface) 88%, var(--accent-soft));
+  border: 1px solid var(--border-subtle);
+}
+
+.apk-update-label {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+}
+
+.apk-update-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.apk-update-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.apk-update-later-btn {
+  min-width: 80px;
+}
+
+.apk-update-download-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@keyframes apkBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes apkCardSlideIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apk-update-backdrop,
+  .apk-update-card {
+    animation: none;
+  }
 }

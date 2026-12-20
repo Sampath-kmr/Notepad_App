@@ -1,5 +1,10 @@
 export function incrementAppVersion(current: string): string;
 export function formatCommitHighlight(subject: string): string;
+export function deriveReleaseNotes(input: {
+  mergeBody?: string;
+  commitSubjects?: string[];
+  changedFiles?: string[];
+}): { customSummary: string; highlights: string[] };
 export function buildNextUpdateBlock(
   nextVersion: string,
   highlights: string[],
