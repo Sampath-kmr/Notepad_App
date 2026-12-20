@@ -97,18 +97,17 @@ jobs:
               exit 1
             fi
 
-            cat <<'EOF' > /tmp/VerifyKey.java
-            import java.io.File;
-            import java.security.KeyStore;
-            public class VerifyKey {
-              public static void main(String[] args) throws Exception {
-                KeyStore ks = KeyStore.getInstance(new File(args[0]), args[1].toCharArray());
-                if (ks.getKey(args[2], args[3].toCharArray()) == null) {
-                  throw new IllegalStateException("Missing key alias");
-                }
-              }
-            }
-            EOF
+            printf '%s\n' \
+              'import java.io.File;' \
+              'import java.security.KeyStore;' \
+              'public class VerifyKey {' \
+              '  public static void main(String[] args) throws Exception {' \
+              '    KeyStore ks = KeyStore.getInstance(new File(args[0]), args[1].toCharArray());' \
+              '    if (ks.getKey(args[2], args[3].toCharArray()) == null) {' \
+              '      throw new IllegalStateException("Missing key alias");' \
+              '    }' \
+              '  }' \
+              '}' > /tmp/VerifyKey.java
 
             RESOLVED_PASS=""
             if [ -n "$ANDROID_KEY_PASSWORD" ] && java /tmp/VerifyKey.java /tmp/notepad-signing.keystore "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD" >/dev/null 2>&1; then
