@@ -32,7 +32,12 @@ export interface ApkUpdaterPlugin {
   ): Promise<PluginListenerHandle>;
 }
 
+export interface ReminderNotifierPlugin {
+  showReminder(options: { id: number; title: string; body: string }): Promise<{ shown: boolean }>;
+}
+
 const ApkUpdater = registerPlugin<ApkUpdaterPlugin>('ApkUpdater');
+const ReminderNotifier = registerPlugin<ReminderNotifierPlugin>('ReminderNotifier');
 
 export interface CapacitorNativePlatformOptions {
   isNativeAndroidOverride?: () => boolean;
@@ -220,5 +225,31 @@ export class CapacitorNativePlatformAdapter implements NativePlatformPort {
       active = false;
       void listenerPromise.then((handle) => handle.remove());
     };
+  }
+
+  async showReminderNotification(title: string, body: string, id = 1): Promise<boolean> {
+    try {
+      if (this.isNativeAndroid() && Capacitor.isPluginAvailable('ReminderNotifier')) {
+        const res = await ReminderNotifier.showReminder({ id, title, body });
+        return Boolean(res?.shown);
+      }
+
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        if (Notification.permission === 'granted') {
+          new Notification(title, { body });
+          return true;
+        }
+        if (Notification.permission === 'default') {
+          const permission = await Notification.requestPermission();
+          if (permission === 'granted') {
+            new Notification(title, { body });
+            return true;
+          }
+        }
+      }
+    } catch {
+      return false;
+    }
+    return false;
   }
 }

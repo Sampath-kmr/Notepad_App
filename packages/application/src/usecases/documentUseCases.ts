@@ -1,10 +1,13 @@
 import {
   createDocumentTab,
   createNoteFolder,
+  parseWorkspaceBackup,
   validateDocument,
   type DocumentTab,
   type EditorSettings,
   type NoteFolder,
+  type TodoItem,
+  type WorkspaceBackupData,
 } from '@notepad/core';
 import type {
   DocumentRepository,
@@ -36,12 +39,14 @@ export class DocumentUseCases {
   async loadWorkspace(): Promise<{
     tabs: DocumentTab[];
     folders: NoteFolder[];
+    todos: TodoItem[];
     activeTabId: string;
     settings: EditorSettings | null;
   }> {
     await this.docsRepo.initialize();
     let folders = await this.docsRepo.listFolders();
     let tabs = await this.docsRepo.listDocuments();
+    const todos = this.docsRepo.listTodos ? await this.docsRepo.listTodos() : [];
 
     if (folders.length === 0 && tabs.length === 0) {
       const starterFolders: NoteFolder[] = [
@@ -113,15 +118,70 @@ export class DocumentUseCases {
       tabs = starterDocs;
     }
 
-    const activeTabId = (await this.prefsRepo.loadActiveTabId()) ?? tabs[0].id;
+    const activeTabs = tabs.filter((t) => !t.deletedAt);
+    const fallbackPool = activeTabs.length > 0 ? activeTabs : tabs;
+    const activeTabId = (await this.prefsRepo.loadActiveTabId()) ?? fallbackPool[0].id;
     const settings = await this.prefsRepo.loadSettings();
 
     return {
       tabs,
       folders,
-      activeTabId: tabs.some((t) => t.id === activeTabId) ? activeTabId : tabs[0].id,
+      todos,
+      activeTabId: fallbackPool.some((t) => t.id === activeTabId) ? activeTabId : fallbackPool[0].id,
       settings,
     };
+  }
+
+  async saveTodo(todo: TodoItem): Promise<void> {
+    if (this.docsRepo.saveTodo) {
+      await this.docsRepo.saveTodo(todo);
+    }
+  }
+
+  async deleteTodo(todoId: string): Promise<void> {
+    if (this.docsRepo.deleteTodo) {
+      await this.docsRepo.deleteTodo(todoId);
+    }
+  }
+
+  async exportWorkspaceBackup(payload: Omit<WorkspaceBackupData, 'app' | 'version' | 'exportedAt'>): Promise<{
+    fileName: string;
+    cancelled: boolean;
+  }> {
+    const now = new Date();
+    const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const suggestedName = `NotePad-Studio-Backup-${stamp}.json`;
+    const backup: WorkspaceBackupData = {
+      app: 'notepad-studio',
+      version: 1,
+      exportedAt: now.getTime(),
+      ...payload,
+    };
+    const res = await this.fileSystem.exportFile(
+      'workspace-backup',
+      suggestedName,
+      JSON.stringify(backup, null, 2),
+      true,
+    );
+    return { fileName: res.title, cancelled: res.cancelled };
+  }
+
+  async importWorkspaceBackup(): Promise<WorkspaceBackupData | null> {
+    const imported = await this.fileSystem.pickAndReadFile();
+    if (!imported) return null;
+    const backup = parseWorkspaceBackup(imported.content);
+    for (const folder of backup.folders) {
+      await this.docsRepo.saveFolder(folder);
+    }
+    for (const tab of backup.tabs) {
+      await this.docsRepo.saveDocument(tab);
+    }
+    if (this.docsRepo.saveTodo) {
+      for (const todo of backup.todos) {
+        await this.docsRepo.saveTodo(todo);
+      }
+    }
+    return backup;
   }
 
   async saveFolder(folder: NoteFolder): Promise<void> {

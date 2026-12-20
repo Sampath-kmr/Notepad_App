@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
+  BellRing,
   Check,
   Circle,
   CircleCheck,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { TodoItem } from '@notepad/core';
 import { useNotepad } from '../NotepadProvider';
+import { renderHighlightedText } from '../utils/highlightText';
 import { PullToRefresh } from './PullToRefresh';
 
 type TodoSort = 'recent' | 'alpha';
@@ -220,6 +222,9 @@ export function MobileTodoView() {
       <div className="todo-list-scroll">
         {activeTodos.map((item, idx) => {
           const isRemoving = removingIds.includes(item.id);
+          const isOverdue = Boolean(
+            item.overdue || (!item.completed && typeof item.dueAt === 'number' && item.dueAt < Date.now()),
+          );
           return (
             <div
               key={item.id}
@@ -234,9 +239,12 @@ export function MobileTodoView() {
               >
                 <Circle size={21} strokeWidth={2} className="todo-ring-icon" />
                 <span className="todo-card-content">
-                  <span className="todo-card-title">{item.text}</span>
+                  <span className="todo-card-title">{renderHighlightedText(item.text, query)}</span>
                   {item.dueLabel && (
-                    <span className={`todo-card-due ${item.overdue ? 'overdue' : ''}`}>
+                    <span className={`todo-card-due ${isOverdue ? 'overdue' : ''}`}>
+                      {typeof item.dueAt === 'number' && (
+                        <BellRing size={11} style={{ marginRight: 4, verticalAlign: '-1px' }} aria-hidden="true" />
+                      )}
                       {item.dueLabel}
                     </span>
                   )}
@@ -277,7 +285,7 @@ export function MobileTodoView() {
                   <Check size={12} strokeWidth={3} />
                 </span>
                 <span className="todo-card-content">
-                  <span className="todo-card-title done">{item.text}</span>
+                  <span className="todo-card-title done">{renderHighlightedText(item.text, query)}</span>
                   {item.dueLabel && (
                     <span className="todo-card-due done">{item.dueLabel}</span>
                   )}

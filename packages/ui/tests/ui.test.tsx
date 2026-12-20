@@ -16,6 +16,7 @@ import {
   StatusBar,
   TabTransitionOverlay,
   TitleBar,
+  WelcomeSlidePopup,
   useNotepad,
 } from '../src/index';
 
@@ -530,5 +531,104 @@ describe('@notepad/ui components', () => {
     expect(screen.queryByRole('dialog', { name: 'New APK Update Available' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Me' }));
     expect(screen.getByRole('button', { name: 'Update to version 1.5' })).toBeTruthy();
+  });
+
+  it('renders WelcomeSlidePopup with profile name, Ready badge, and dismisses cleanly on click', async () => {
+    window.localStorage.setItem('notepad_profile_name', 'sam-dev');
+    const onDismiss = vi.fn();
+    vi.useFakeTimers();
+
+    render(<WelcomeSlidePopup visible={true} durationMs={3000} onDismiss={onDismiss} />);
+
+    const banner = screen.getByRole('status', { name: 'Welcome back notification' });
+    expect(within(banner).getByText('Welcome back, sam-dev')).toBeTruthy();
+    expect(within(banner).getByText('Ready')).toBeTruthy();
+    expect(within(banner).getByText('Your offline notes are ready')).toBeTruthy();
+
+    fireEvent.click(within(banner).getByRole('button', { name: 'Dismiss welcome notification' }));
+    await act(async () => {
+      vi.advanceTimersByTime(340);
+    });
+    vi.useRealTimers();
+
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('status', { name: 'Welcome back notification' })).toBeNull();
+  });
+
+  it('supports Trash & Undo delete, Search filters/highlights, Markdown Preview button, To-do reminders, and Backup/Sync UI', async () => {
+    const showReminderNotification = vi.fn().mockResolvedValue(true);
+    const mockPlatform = {
+      isNativeAndroid: () => false,
+      shareDocument: vi.fn().mockResolvedValue(true),
+      registerBackButton: () => () => {},
+      checkForApkUpdate: vi.fn().mockResolvedValue(null),
+      openExternalUrl: vi.fn(),
+      showReminderNotification,
+    };
+
+    render(
+      <NotepadProvider nativePlatformOverride={mockPlatform}>
+        <TestShell />
+      </NotepadProvider>,
+    );
+    await screen.findByLabelText('Open Notes Folders');
+
+    // 1. Search highlight & color/pinned filters
+    fireEvent.click(screen.getByRole('button', { name: 'Search notes' }));
+    const searchInput = screen.getByPlaceholderText('Search in All...');
+    fireEvent.change(searchInput, { target: { value: 'PASSPORT' } });
+    const notesList = screen.getByLabelText('Notes list');
+    expect(notesList.querySelector('mark.search-match-mark')?.textContent).toBe('PASSPORT');
+    fireEvent.click(screen.getByRole('button', { name: 'Filter pink notes' }));
+    expect(within(notesList).queryByText('PASSPORT')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Filter pink notes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Search notes' }));
+
+    // 2. Editor quick preview toggle + Trash from Editor More menu + Undo restore
+    fireEvent.click(within(notesList).getByRole('button', { name: /NotePad Mobile Plan/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show Markdown Preview' }));
+    expect(screen.getByLabelText('Markdown live preview')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'More note tools' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }));
+
+    const undoBtn = await within(screen.getByLabelText('Notes list')).findByRole('button', { name: 'Undo' });
+    expect(within(screen.getByLabelText('Notes list')).queryByText('NotePad Mobile Plan')).toBeNull();
+    fireEvent.click(undoBtn);
+    expect(within(screen.getByLabelText('Notes list')).getByText('NotePad Mobile Plan')).toBeTruthy();
+
+    // Also test Trash folder view
+    fireEvent.click(within(screen.getByLabelText('Notes list')).getByRole('button', { name: /NotePad Mobile Plan/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'More note tools' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }));
+    fireEvent.click(screen.getByLabelText('Open Notes Folders'));
+    fireEvent.click(within(screen.getByLabelText('Notes folders drawer')).getByRole('button', { name: /Trash/i }));
+    expect(within(screen.getByLabelText('Notes list')).getByRole('button', { name: /Restore NotePad Mobile Plan/i })).toBeTruthy();
+
+    // 3. Scheduled To-do reminder triggers notification
+    fireEvent.click(screen.getByRole('button', { name: 'To-do' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add task' }));
+    const todoDialog = screen.getByRole('dialog', { name: 'New To-do' });
+    fireEvent.change(within(todoDialog).getByPlaceholderText('What needs to be done?'), {
+      target: { value: 'Call doctor' },
+    });
+    const pastIso = new Date(Date.now() - 60_000);
+    const localIso = `${pastIso.getFullYear()}-${String(pastIso.getMonth() + 1).padStart(2, '0')}-${String(pastIso.getDate()).padStart(2, '0')}T${String(pastIso.getHours()).padStart(2, '0')}:${String(pastIso.getMinutes()).padStart(2, '0')}`;
+    fireEvent.change(within(todoDialog).getByLabelText('Reminder date and time'), {
+      target: { value: localIso },
+    });
+    fireEvent.click(within(todoDialog).getByRole('button', { name: 'Add To-do' }));
+    expect(showReminderNotification).toHaveBeenCalledWith(
+      'NotePad Studio Reminder',
+      'Call doctor',
+      expect.any(Number),
+    );
+
+    // 4. Backup & Cloud Sync controls in Me tab
+    fireEvent.click(screen.getByRole('button', { name: 'Me' }));
+    expect(screen.getByRole('button', { name: 'Export Backup' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Restore Backup' })).toBeTruthy();
+    expect(screen.getByLabelText('Sync server URL')).toBeTruthy();
+    expect(screen.getByLabelText('Workspace sync key')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sync Now' })).toBeTruthy();
   });
 });

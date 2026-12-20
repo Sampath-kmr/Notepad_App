@@ -73,7 +73,7 @@ export function EditorCanvas() {
     openFile,
     saveFile,
     shareActiveDocument,
-    closeTab,
+    deleteTabs,
     undo,
     redo,
     focusEditor,
@@ -277,6 +277,16 @@ export function EditorCanvas() {
         </button>
 
         <div className="mobile-editor-top-actions">
+          <button
+            type="button"
+            className={`vivo-icon-btn ${settings.showPreview ? 'active' : ''}`}
+            onClick={() => updateSettings({ showPreview: !settings.showPreview })}
+            aria-label={settings.showPreview ? 'Hide Markdown Preview' : 'Show Markdown Preview'}
+            title={settings.showPreview ? 'Hide Preview' : 'Markdown Preview'}
+          >
+            <Eye size={19} />
+          </button>
+
           <button
             type="button"
             className="vivo-icon-btn"
@@ -493,6 +503,19 @@ export function EditorCanvas() {
             <button type="button" className="dock-pill-btn" onClick={() => wrapSelection('**')}>
               Bold
             </button>
+            <button type="button" className="dock-pill-btn" onClick={() => wrapSelection('*')}>
+              Italic
+            </button>
+            <button type="button" className="dock-pill-btn" onClick={() => wrapSelection('`')}>
+              Code
+            </button>
+            <button
+              type="button"
+              className="dock-pill-btn"
+              onClick={() => insertSnippet(activeTab.content === '' || activeTab.content.endsWith('\n') ? '# ' : '\n# ')}
+            >
+              H1
+            </button>
           </div>
         )}
 
@@ -564,11 +587,11 @@ export function EditorCanvas() {
               className="menu-item"
               onClick={() => {
                 setDockTray('none');
-                closeTab(activeTab.id);
+                deleteTabs([activeTab.id]);
                 setMobilePanel('list');
               }}
             >
-              <span className="menu-item-left"><Trash2 size={14} /> Delete Note</span>
+              <span className="menu-item-left"><Trash2 size={14} /> Move to Trash</span>
             </button>
           </div>
         )}

@@ -12,6 +12,7 @@ function renderInline(line: string): string {
   out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
   out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+  out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>');
   out = out.replace(
     /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
     '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>',
@@ -23,13 +24,15 @@ export function renderMarkdownToHtml(markdown: string): string {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
   const html: string[] = [];
   let inCodeBlock = false;
-  let inList = false;
+  let listType: 'ul' | 'ol' | 'check' | null = null;
 
   const closeList = () => {
-    if (inList) {
+    if (listType === 'ol') {
+      html.push('</ol>');
+    } else if (listType) {
       html.push('</ul>');
-      inList = false;
     }
+    listType = null;
   };
 
   for (const line of lines) {
@@ -71,13 +74,39 @@ export function renderMarkdownToHtml(markdown: string): string {
       continue;
     }
 
+    const checkMatch = /^[-*+]\s+\[([ xX])\]\s*(.*)$/.exec(line);
+    if (checkMatch) {
+      if (listType !== 'check') {
+        closeList();
+        html.push('<ul class="md-checklist">');
+        listType = 'check';
+      }
+      const checked = checkMatch[1].toLowerCase() === 'x';
+      html.push(
+        `<li class="md-check-item ${checked ? 'done' : 'open'}"><span class="md-check-box" aria-hidden="true">${checked ? '✓' : ''}</span><span>${renderInline(checkMatch[2])}</span></li>`,
+      );
+      continue;
+    }
+
     const listMatch = /^[-*+]\s+(.+)$/.exec(line);
     if (listMatch) {
-      if (!inList) {
+      if (listType !== 'ul') {
+        closeList();
         html.push('<ul>');
-        inList = true;
+        listType = 'ul';
       }
       html.push(`<li>${renderInline(listMatch[1])}</li>`);
+      continue;
+    }
+
+    const orderedMatch = /^\d+\.\s+(.+)$/.exec(line);
+    if (orderedMatch) {
+      if (listType !== 'ol') {
+        closeList();
+        html.push('<ol>');
+        listType = 'ol';
+      }
+      html.push(`<li>${renderInline(orderedMatch[1])}</li>`);
       continue;
     }
 
