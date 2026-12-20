@@ -17,6 +17,11 @@ import {
   type NativePlatformPort,
   type NotepadState,
 } from '@notepad/application';
+
+export type ApkDownloadState =
+  | { status: 'idle' }
+  | { status: 'downloading'; progress: number | null }
+  | { status: 'installing' };
 import {
   DEFAULT_FIND_STATE,
   DEFAULT_SETTINGS,
@@ -93,6 +98,10 @@ interface NotepadContextValue {
   registerOverlayBackHandler: (handler: () => boolean) => () => void;
   refreshWorkspace: () => Promise<void>;
   apkUpdate: ApkUpdateInfo | null;
+  availableApkUpdate: ApkUpdateInfo | null;
+  apkUpdateManual: boolean;
+  apkDownloadState: ApkDownloadState;
+  openApkUpdatePopup: () => void;
   dismissApkUpdate: () => void;
   downloadApkUpdate: () => void;
 }
@@ -175,6 +184,9 @@ export interface NotepadProviderProps {
 export function NotepadProvider({ children, nativePlatformOverride }: NotepadProviderProps) {
   const [state, dispatch] = useReducer(notepadReducer, undefined, makeInitialState);
   const [apkUpdate, setApkUpdate] = useState<ApkUpdateInfo | null>(null);
+  const [availableApkUpdate, setAvailableApkUpdate] = useState<ApkUpdateInfo | null>(null);
+  const [apkUpdateManual, setApkUpdateManual] = useState(false);
+  const [apkDownloadState, setApkDownloadState] = useState<ApkDownloadState>({ status: 'idle' });
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const overlayBackHandlersRef = useRef<Set<() => boolean>>(new Set());
@@ -228,8 +240,9 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
   useEffect(() => {
     let active = true;
     void nativePlatform.checkForApkUpdate(CURRENT_APP_VERSION).then((update) => {
-      if (!active || !update) return;
-      if (readDismissedApkVersion() === update.version) return;
+      if (!active) return;
+      setAvailableApkUpdate(update);
+      if (!update || readDismissedApkVersion() === update.version) return;
       setApkUpdate(update);
     });
     return () => {
@@ -332,21 +345,69 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
         settings: ws.settings ?? undefined,
       });
     }
-  }, [state.activeTabId, state.tabs, useCases]);
+    void nativePlatform.checkForApkUpdate(CURRENT_APP_VERSION).then((update) => {
+      setAvailableApkUpdate(update);
+    });
+  }, [nativePlatform, state.activeTabId, state.tabs, useCases]);
+
+  const openApkUpdatePopup = useCallback(() => {
+    if (!availableApkUpdate) return;
+    setApkUpdateManual(true);
+    setApkUpdate(availableApkUpdate);
+  }, [availableApkUpdate]);
 
   const dismissApkUpdate = useCallback(() => {
+    if (apkDownloadState.status !== 'idle') return;
+    setApkUpdateManual(false);
     setApkUpdate((prev) => {
       if (prev) writeDismissedApkVersion(prev.version);
       return null;
     });
-  }, []);
+  }, [apkDownloadState.status]);
 
   const downloadApkUpdate = useCallback(() => {
-    if (!apkUpdate) return;
-    nativePlatform.openExternalUrl(apkUpdate.downloadUrl);
-    showToast(`Downloading NotePad Studio v${apkUpdate.version}...`);
-    setApkUpdate(null);
-  }, [apkUpdate, nativePlatform, showToast]);
+    if (apkDownloadState.status !== 'idle') return;
+    const target = apkUpdate ?? availableApkUpdate;
+    if (!target) return;
+
+    if (!nativePlatform.downloadAndInstallApk) {
+      nativePlatform.openExternalUrl(target.downloadUrl);
+      showToast(`Downloading NotePad Studio v${target.version}...`);
+      setApkUpdateManual(false);
+      setApkUpdate(null);
+      return;
+    }
+
+    setApkDownloadState({ status: 'downloading', progress: null });
+    void nativePlatform
+      .downloadAndInstallApk(target.downloadUrl, (event) => {
+        setApkDownloadState(
+          event.status === 'installing'
+            ? { status: 'installing' }
+            : { status: 'downloading', progress: event.progress },
+        );
+      })
+      .then((started) => {
+        setApkDownloadState({ status: 'idle' });
+        if (started) {
+          showToast(`Opening NotePad Studio v${target.version} installer...`);
+          setApkUpdateManual(false);
+          setApkUpdate(null);
+          return;
+        }
+        nativePlatform.openExternalUrl(target.downloadUrl);
+        showToast(`Downloading NotePad Studio v${target.version}...`);
+        setApkUpdateManual(false);
+        setApkUpdate(null);
+      })
+      .catch(() => {
+        setApkDownloadState({ status: 'idle' });
+        nativePlatform.openExternalUrl(target.downloadUrl);
+        showToast(`Downloading NotePad Studio v${target.version}...`);
+        setApkUpdateManual(false);
+        setApkUpdate(null);
+      });
+  }, [apkDownloadState.status, apkUpdate, availableApkUpdate, nativePlatform, showToast]);
 
   const focusEditor = useCallback((selectionStart?: number, selectionEnd?: number) => {
     window.requestAnimationFrame(() => {
@@ -727,6 +788,10 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
       registerOverlayBackHandler,
       refreshWorkspace,
       apkUpdate,
+      availableApkUpdate,
+      apkUpdateManual,
+      apkDownloadState,
+      openApkUpdatePopup,
       dismissApkUpdate,
       downloadApkUpdate,
     }),
@@ -775,6 +840,10 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
       registerOverlayBackHandler,
       refreshWorkspace,
       apkUpdate,
+      availableApkUpdate,
+      apkUpdateManual,
+      apkDownloadState,
+      openApkUpdatePopup,
       dismissApkUpdate,
       downloadApkUpdate,
     ],

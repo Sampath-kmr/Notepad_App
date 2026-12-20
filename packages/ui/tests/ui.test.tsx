@@ -96,7 +96,8 @@ describe('@notepad/ui components', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Me' }));
     expect(screen.getByRole('heading', { name: 'Comeon' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Me' })).toBeNull();
-    expect(screen.getByText('Offline SQLite')).toBeTruthy();
+    expect(screen.queryByText('Offline SQLite')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Update to version/i })).toBeNull();
     expect(screen.getByText('Thank you for using this app')).toBeTruthy();
     expect(screen.getByText(`Version ${CURRENT_APP_VERSION}`)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Obsidian Dark/i }));
@@ -439,7 +440,53 @@ describe('@notepad/ui components', () => {
     expect(within(dialog).getByText('v1.5')).toBeTruthy();
     expect(within(dialog).getByText('Smoother To-do button animation')).toBeTruthy();
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Download APK' }));
+    // Test in-app download progress and native installer trigger without browser fallback
+    let resolveInstall!: (started: boolean) => void;
+    const downloadAndInstallApk = vi.fn(
+      (_url: string, onProgress?: (ev: { progress: number | null; status: 'downloading' | 'installing' }) => void) =>
+        new Promise<boolean>((resolve) => {
+          onProgress?.({ progress: 45, status: 'downloading' });
+          resolveInstall = resolve;
+        }),
+    );
+    cleanup();
+    render(
+      <NotepadProvider
+        nativePlatformOverride={{
+          ...mockPlatform,
+          downloadAndInstallApk,
+        }}
+      >
+        <TestShell />
+        <ApkUpdatePopup ready={true} />
+      </NotepadProvider>,
+    );
+    const inAppDialog = await screen.findByRole('dialog', { name: 'New APK Update Available' });
+    fireEvent.click(within(inAppDialog).getByRole('button', { name: 'Update Now' }));
+    expect(downloadAndInstallApk).toHaveBeenCalledWith(
+      'https://github.com/Sampath-kmr/Notepad_App/releases/download/v1.5/NotePad-Studio.apk',
+      expect.any(Function),
+    );
+    expect(within(inAppDialog).getByText('Downloading update in background... 45%')).toBeTruthy();
+    expect(within(inAppDialog).getByRole('progressbar')).toBeTruthy();
+    expect(openExternalUrl).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveInstall(true);
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('dialog', { name: 'New APK Update Available' })).toBeNull();
+
+    // Test fallback to browser download URL if native installer fails/is unavailable
+    cleanup();
+    render(
+      <NotepadProvider nativePlatformOverride={mockPlatform}>
+        <TestShell />
+        <ApkUpdatePopup ready={true} />
+      </NotepadProvider>,
+    );
+    const fallbackDialog = await screen.findByRole('dialog', { name: 'New APK Update Available' });
+    fireEvent.click(within(fallbackDialog).getByRole('button', { name: 'Update Now' }));
     expect(openExternalUrl).toHaveBeenCalledWith(
       'https://github.com/Sampath-kmr/Notepad_App/releases/download/v1.5/NotePad-Studio.apk',
     );
@@ -465,6 +512,13 @@ describe('@notepad/ui components', () => {
     vi.useRealTimers();
     expect(window.localStorage.getItem('notepad_dismissed_apk_version')).toBe('1.5');
 
+    // Top-right Update button remains visible in Me until user updates, and re-opens the popup
+    fireEvent.click(screen.getByRole('button', { name: 'Me' }));
+    const meUpdateBtn = screen.getByRole('button', { name: 'Update to version 1.5' });
+    expect(meUpdateBtn).toBeTruthy();
+    fireEvent.click(meUpdateBtn);
+    expect(screen.getByRole('dialog', { name: 'New APK Update Available' })).toBeTruthy();
+
     cleanup();
     render(
       <NotepadProvider nativePlatformOverride={mockPlatform}>
@@ -474,5 +528,7 @@ describe('@notepad/ui components', () => {
     );
     await screen.findByLabelText('Open Notes Folders');
     expect(screen.queryByRole('dialog', { name: 'New APK Update Available' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Me' }));
+    expect(screen.getByRole('button', { name: 'Update to version 1.5' })).toBeTruthy();
   });
 });

@@ -35,10 +35,19 @@ export interface ApkUpdateInfo {
   notes: string[];
 }
 
+export interface ApkDownloadProgress {
+  progress: number | null;
+  status: 'downloading' | 'installing';
+}
+
 export interface NativePlatformPort {
   isNativeAndroid(): boolean;
   shareDocument(title: string, content: string): Promise<boolean>;
   registerBackButton(handler: () => boolean): () => void;
   checkForApkUpdate(currentVersion: string): Promise<ApkUpdateInfo | null>;
   openExternalUrl(url: string): void;
+  downloadAndInstallApk?(
+    url: string,
+    onProgress?: (progress: ApkDownloadProgress) => void,
+  ): Promise<boolean>;
 }

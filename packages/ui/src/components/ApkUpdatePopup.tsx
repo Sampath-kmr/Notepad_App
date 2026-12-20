@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, Sparkles, X } from 'lucide-react';
+import { Download, Loader2, Sparkles, X } from 'lucide-react';
 import { CURRENT_APP_VERSION } from '@notepad/shared';
 import { useNotepad } from '../NotepadProvider';
 
@@ -13,6 +13,8 @@ export function ApkUpdatePopup({ ready = true }: ApkUpdatePopupProps) {
   const {
     state,
     apkUpdate,
+    apkUpdateManual,
+    apkDownloadState,
     dismissApkUpdate,
     downloadApkUpdate,
     registerOverlayBackHandler,
@@ -20,8 +22,10 @@ export function ApkUpdatePopup({ ready = true }: ApkUpdatePopupProps) {
   const [leaving, setLeaving] = useState(false);
   const exitTimerRef = useRef<number | null>(null);
 
+  const isBusy = apkDownloadState.status !== 'idle';
+
   const visible =
-    ready &&
+    (ready || apkUpdateManual) &&
     apkUpdate !== null &&
     state.activeModal === 'none' &&
     !state.isDrawerOpen &&
@@ -40,22 +44,23 @@ export function ApkUpdatePopup({ ready = true }: ApkUpdatePopupProps) {
   }, []);
 
   const triggerDismiss = useCallback(() => {
-    if (leaving) return;
+    if (leaving || isBusy) return;
     setLeaving(true);
     exitTimerRef.current = window.setTimeout(() => {
       setLeaving(false);
       dismissApkUpdate();
     }, EXIT_ANIM_MS);
-  }, [dismissApkUpdate, leaving]);
+  }, [dismissApkUpdate, isBusy, leaving]);
 
   useEffect(() => {
     if (!visible) return;
     const unregisterBack = registerOverlayBackHandler(() => {
+      if (isBusy) return true;
       triggerDismiss();
       return true;
     });
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !isBusy) {
         triggerDismiss();
       }
     };
@@ -64,16 +69,32 @@ export function ApkUpdatePopup({ ready = true }: ApkUpdatePopupProps) {
       unregisterBack();
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [registerOverlayBackHandler, triggerDismiss, visible]);
+  }, [isBusy, registerOverlayBackHandler, triggerDismiss, visible]);
 
   if (!visible || !apkUpdate) return null;
+
+  const progressPct =
+    apkDownloadState.status === 'downloading'
+      ? apkDownloadState.progress
+      : apkDownloadState.status === 'installing'
+        ? 100
+        : null;
+
+  const statusText =
+    apkDownloadState.status === 'installing'
+      ? 'Opening Android installer...'
+      : apkDownloadState.status === 'downloading'
+        ? progressPct !== null
+          ? `Downloading update in background... ${progressPct}%`
+          : 'Downloading update in background...'
+        : null;
 
   return (
     <div
       className={`apk-update-backdrop ${leaving ? 'is-leaving' : ''}`}
       role="presentation"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) triggerDismiss();
+        if (e.target === e.currentTarget && !isBusy) triggerDismiss();
       }}
     >
       <div
@@ -102,6 +123,7 @@ export function ApkUpdatePopup({ ready = true }: ApkUpdatePopupProps) {
             type="button"
             className="apk-update-close"
             onClick={triggerDismiss}
+            disabled={isBusy}
             aria-label="Dismiss update popup"
           >
             <X size={15} />
@@ -117,11 +139,33 @@ export function ApkUpdatePopup({ ready = true }: ApkUpdatePopupProps) {
           </ul>
         </div>
 
+        {isBusy && statusText && (
+          <div className="apk-update-progress-wrap" aria-live="polite">
+            <div className="apk-update-progress-meta">
+              <span>{statusText}</span>
+            </div>
+            <div
+              className="apk-update-progress-track"
+              role="progressbar"
+              aria-label="APK update download progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progressPct ?? undefined}
+            >
+              <div
+                className={`apk-update-progress-fill ${progressPct === null ? 'is-indeterminate' : ''}`}
+                style={progressPct !== null ? { width: `${progressPct}%` } : undefined}
+              />
+            </div>
+          </div>
+        )}
+
         <div className="apk-update-actions">
           <button
             type="button"
             className="btn-secondary apk-update-later-btn"
             onClick={triggerDismiss}
+            disabled={isBusy}
           >
             Later
           </button>
@@ -129,9 +173,21 @@ export function ApkUpdatePopup({ ready = true }: ApkUpdatePopupProps) {
             type="button"
             className="btn-primary apk-update-download-btn"
             onClick={downloadApkUpdate}
+            disabled={isBusy}
           >
-            <Download size={15} strokeWidth={2.3} />
-            <span>Download APK</span>
+            {isBusy ? (
+              <>
+                <Loader2 size={15} strokeWidth={2.3} className="apk-update-spin" aria-hidden="true" />
+                <span>
+                  {apkDownloadState.status === 'installing' ? 'Installing...' : 'Updating...'}
+                </span>
+              </>
+            ) : (
+              <>
+                <Download size={15} strokeWidth={2.3} aria-hidden="true" />
+                <span>Update Now</span>
+              </>
+            )}
           </button>
         </div>
       </div>

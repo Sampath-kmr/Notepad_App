@@ -77,4 +77,49 @@ describe('@notepad/infrastructure', () => {
     });
     expect(await offlineAdapter.checkForApkUpdate('1.4')).toBeNull();
   });
+
+  it('downloads and triggers native APK installer with progress updates and safe fallback', async () => {
+    const removeListener = vi.fn().mockResolvedValue(undefined);
+    let capturedListener: ((ev: { progress: number | null; status: 'downloading' | 'installing' }) => void) | null = null;
+    const adapter = new CapacitorNativePlatformAdapter({
+      isNativeAndroidOverride: () => true,
+      apkUpdaterOverride: {
+        addListener: vi.fn(async (_event, listener) => {
+          capturedListener = listener;
+          return { remove: removeListener };
+        }),
+        downloadAndInstall: vi.fn(async () => {
+          capturedListener?.({ progress: 50, status: 'downloading' });
+          capturedListener?.({ progress: 100, status: 'installing' });
+          return { started: true };
+        }),
+      },
+    });
+
+    const events: Array<{ progress: number | null; status: 'downloading' | 'installing' }> = [];
+    const started = await adapter.downloadAndInstallApk(
+      'https://github.com/Sampath-kmr/Notepad_App/releases/download/v1.7/NotePad-Studio.apk',
+      (ev) => events.push(ev),
+    );
+    expect(started).toBe(true);
+    expect(events).toEqual([
+      { progress: 50, status: 'downloading' },
+      { progress: 100, status: 'installing' },
+    ]);
+    expect(removeListener).toHaveBeenCalledTimes(1);
+
+    const failingAdapter = new CapacitorNativePlatformAdapter({
+      isNativeAndroidOverride: () => true,
+      apkUpdaterOverride: {
+        addListener: vi.fn().mockResolvedValue({ remove: removeListener }),
+        downloadAndInstall: vi.fn().mockRejectedValue(new Error('Installer failed')),
+      },
+    });
+    expect(
+      await failingAdapter.downloadAndInstallApk(
+        'https://github.com/Sampath-kmr/Notepad_App/releases/download/v1.7/NotePad-Studio.apk',
+      ),
+    ).toBe(false);
+    expect(await failingAdapter.downloadAndInstallApk('http://insecure.example.com/app.apk')).toBe(false);
+  });
 });

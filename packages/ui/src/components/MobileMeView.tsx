@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
+  Download,
   FolderOpen,
   HelpCircle,
+  Loader2,
   Palette,
   Pencil,
   RotateCcw,
@@ -50,6 +52,9 @@ export function MobileMeView() {
     showToast,
     registerOverlayBackHandler,
     refreshWorkspace,
+    availableApkUpdate,
+    apkDownloadState,
+    openApkUpdatePopup,
   } = useNotepad();
 
   const [profileName, setProfileName] = useState<string>(readStoredProfileName);
@@ -169,10 +174,27 @@ export function MobileMeView() {
             </div>
           </div>
 
-          <span className="me-status-pill" aria-label="Offline SQLite storage">
-            <span className="me-status-dot" aria-hidden="true" />
-            Offline SQLite
-          </span>
+          {availableApkUpdate && (
+            <button
+              type="button"
+              className="me-update-btn"
+              onClick={openApkUpdatePopup}
+              aria-label={`Update to version ${availableApkUpdate.version}`}
+              title={`Update to v${availableApkUpdate.version}`}
+            >
+              {apkDownloadState.status !== 'idle' ? (
+                <>
+                  <Loader2 size={12.5} strokeWidth={2.4} className="apk-update-spin" aria-hidden="true" />
+                  <span>Updating...</span>
+                </>
+              ) : (
+                <>
+                  <Download size={12.5} strokeWidth={2.4} aria-hidden="true" />
+                  <span>Update</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
 
         <div className="me-welcome-banner" role="status" aria-live="polite">
