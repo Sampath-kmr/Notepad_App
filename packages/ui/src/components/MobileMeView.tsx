@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
+  Cloud,
   Download,
   FolderOpen,
+  HardDriveDownload,
   HelpCircle,
   Loader2,
   Palette,
   Pencil,
+  RefreshCw,
   RotateCcw,
   SlidersHorizontal,
   Sparkles,
   Type,
+  Upload,
   User,
   X,
 } from 'lucide-react';
@@ -55,6 +59,13 @@ export function MobileMeView() {
     availableApkUpdate,
     apkDownloadState,
     openApkUpdatePopup,
+    exportBackup,
+    importBackup,
+    cloudSync,
+    syncBusy,
+    updateCloudSync,
+    syncNow,
+    testSyncConnection,
   } = useNotepad();
 
   const [profileName, setProfileName] = useState<string>(readStoredProfileName);
@@ -131,10 +142,13 @@ export function MobileMeView() {
     }
   };
 
-  const noteCount = state.tabs.length;
+  const noteCount = state.tabs.filter((t) => !t.deletedAt).length;
   const folderCount = state.folders.length;
   const openTodoCount = state.todos.filter((todo) => !todo.completed).length;
   const greeting = getTimeGreeting(new Date().getHours());
+  const lastSyncLabel = cloudSync.lastSyncedAt
+    ? new Date(cloudSync.lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : 'Never synced';
 
   return (
     <PullToRefresh
@@ -343,6 +357,96 @@ export function MobileMeView() {
               className={`toggle-switch ${state.settings.spellCheck ? 'on' : ''}`}
               onClick={() => updateSettings({ spellCheck: !state.settings.spellCheck })}
             />
+          </div>
+        </div>
+
+        <div className="me-card me-stagger-4">
+          <div className="me-card-head">
+            <span className="me-card-icon" aria-hidden="true">
+              <HardDriveDownload size={14} />
+            </span>
+            <div className="settings-label">Backup &amp; Cloud Sync</div>
+          </div>
+
+          <div className="me-backup-row">
+            <button
+              type="button"
+              className="me-action-btn"
+              onClick={() => void exportBackup()}
+            >
+              <Download size={14} /> Export Backup
+            </button>
+            <button
+              type="button"
+              className="me-action-btn"
+              onClick={() => void importBackup()}
+            >
+              <Upload size={14} /> Restore Backup
+            </button>
+          </div>
+
+          <div className="me-row-divider" aria-hidden="true" />
+
+          <div className="setting-row">
+            <div className="me-setting-copy">
+              <span className="me-setting-title">
+                <Cloud size={13} style={{ marginRight: 5, verticalAlign: '-2px' }} aria-hidden="true" />
+                Auto Cloud Sync
+              </span>
+              <span className="me-setting-desc">Sync notes &amp; to-dos · Last: {lastSyncLabel}</span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={cloudSync.enabled}
+              aria-label="Auto Cloud Sync"
+              className={`toggle-switch ${cloudSync.enabled ? 'on' : ''}`}
+              onClick={() => updateCloudSync({ enabled: !cloudSync.enabled })}
+            />
+          </div>
+
+          <div className="me-sync-fields">
+            <input
+              type="url"
+              className="me-sync-input"
+              aria-label="Sync server URL"
+              placeholder="Sync server URL (e.g. http://localhost:4100)"
+              value={cloudSync.serverUrl}
+              onChange={(e) => updateCloudSync({ serverUrl: e.target.value })}
+            />
+            <input
+              type="text"
+              className="me-sync-input"
+              aria-label="Workspace sync key"
+              placeholder="Workspace sync key (same on phone & web)"
+              value={cloudSync.syncKey}
+              onChange={(e) => updateCloudSync({ syncKey: e.target.value })}
+            />
+            <div className="me-sync-actions">
+              <button
+                type="button"
+                className="btn-secondary me-sync-btn"
+                onClick={() => void testSyncConnection()}
+              >
+                Test Connection
+              </button>
+              <button
+                type="button"
+                className="btn-primary me-sync-btn"
+                disabled={syncBusy}
+                onClick={() => void syncNow(false)}
+              >
+                {syncBusy ? (
+                  <>
+                    <Loader2 size={13} className="apk-update-spin" aria-hidden="true" /> Syncing...
+                  </>
+                ) : (
+                  <>
+                    <RefreshCw size={13} aria-hidden="true" /> Sync Now
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
 

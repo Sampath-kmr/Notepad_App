@@ -1,4 +1,4 @@
-import type { DocumentTab, EditorSettings, NoteFolder } from '@notepad/core';
+import type { DocumentTab, EditorSettings, NoteFolder, TodoItem } from '@notepad/core';
 
 export interface DocumentRepository {
   initialize(): Promise<void>;
@@ -8,6 +8,9 @@ export interface DocumentRepository {
   listFolders(): Promise<NoteFolder[]>;
   saveFolder(folder: NoteFolder): Promise<void>;
   deleteFolder(id: string): Promise<void>;
+  listTodos?(): Promise<TodoItem[]>;
+  saveTodo?(todo: TodoItem): Promise<void>;
+  deleteTodo?(id: string): Promise<void>;
 }
 
 export interface PreferencesRepository {
@@ -40,6 +43,13 @@ export interface ApkDownloadProgress {
   status: 'downloading' | 'installing';
 }
 
+export interface CloudSyncConfig {
+  enabled: boolean;
+  serverUrl: string;
+  syncKey: string;
+  lastSyncedAt: number | null;
+}
+
 export interface NativePlatformPort {
   isNativeAndroid(): boolean;
   shareDocument(title: string, content: string): Promise<boolean>;
@@ -50,4 +60,5 @@ export interface NativePlatformPort {
     url: string,
     onProgress?: (progress: ApkDownloadProgress) => void,
   ): Promise<boolean>;
+  showReminderNotification?(title: string, body: string, id?: number): Promise<boolean>;
 }

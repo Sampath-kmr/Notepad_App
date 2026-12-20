@@ -5,15 +5,17 @@ import {
   CheckCheck,
   Pin,
   Plus,
+  RotateCcw,
   Search,
   Sparkles,
   StickyNote,
   Trash2,
   X,
 } from 'lucide-react';
-import { filterDocumentsByFolder, isTabDirty } from '@notepad/core';
+import { buildSearchSnippet, filterDocumentsByFolder, isTabDirty, type FolderColor } from '@notepad/core';
 import { APP_UPDATES, CURRENT_APP_VERSION } from '@notepad/shared';
 import { useNotepad } from '../NotepadProvider';
+import { renderHighlightedText } from '../utils/highlightText';
 import { FolderBadgeIcon } from './MobileFoldersDrawer';
 import { PullToRefresh } from './PullToRefresh';
 
@@ -42,6 +44,11 @@ export function MobileNotesList() {
     switchTab,
     newTab,
     deleteTabs,
+    restoreTabs,
+    deleteTabsPermanently,
+    emptyTrash,
+    trashUndo,
+    dismissTrashUndo,
     togglePinTab,
     setDrawerOpen,
     showToast,
@@ -51,6 +58,8 @@ export function MobileNotesList() {
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [pinnedOnlyFilter, setPinnedOnlyFilter] = useState(false);
+  const [colorFilter, setColorFilter] = useState<FolderColor | 'all'>('all');
   const [notifOpen, setNotifOpen] = useState(false);
   const [hasUnreadUpdate, setHasUnreadUpdate] = useState(
     () => readSeenUpdateVersion() !== CURRENT_APP_VERSION,
@@ -70,23 +79,26 @@ export function MobileNotesList() {
     [state.folders, state.selectedFolder],
   );
 
+  const isTrashView = state.selectedFolder === 'trash';
+
   const folderTitle =
     state.selectedFolder === 'all'
       ? 'All'
       : state.selectedFolder === 'uncategorized'
         ? 'Uncategorized'
-        : activeFolderObj?.name ?? 'All';
+        : state.selectedFolder === 'trash'
+          ? 'Trash'
+          : activeFolderObj?.name ?? 'All';
 
   const notes = useMemo(() => {
     const scoped = filterDocumentsByFolder(state.tabs, state.selectedFolder, state.folders);
     const q = query.trim().toLowerCase();
-    const filtered = q
-      ? scoped.filter(
-          (t) =>
-            t.title.toLowerCase().includes(q) ||
-            t.content.toLowerCase().includes(q),
-        )
-      : scoped;
+    const filtered = scoped.filter((t) => {
+      if (pinnedOnlyFilter && !t.pinned) return false;
+      if (colorFilter !== 'all' && t.cardColor !== colorFilter) return false;
+      if (!q) return true;
+      return t.title.toLowerCase().includes(q) || t.content.toLowerCase().includes(q);
+    });
 
     return filtered.slice().sort((a, b) => {
       if (a.pinned !== b.pinned) {
@@ -94,7 +106,7 @@ export function MobileNotesList() {
       }
       return b.updatedAt - a.updatedAt;
     });
-  }, [query, state.folders, state.selectedFolder, state.tabs]);
+  }, [colorFilter, pinnedOnlyFilter, query, state.folders, state.selectedFolder, state.tabs]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -180,6 +192,7 @@ export function MobileNotesList() {
       toggleSelectId(tabId);
       return;
     }
+    if (isTrashView) return;
     switchTab(tabId);
   };
 
@@ -196,7 +209,11 @@ export function MobileNotesList() {
     const toDelete = [...selectedIds];
     setRemovingIds(toDelete);
     window.setTimeout(() => {
-      deleteTabs(toDelete);
+      if (isTrashView) {
+        deleteTabsPermanently(toDelete);
+      } else {
+        deleteTabs(toDelete);
+      }
       setRemovingIds([]);
       setSelectedIds([]);
     }, 230);
@@ -276,7 +293,9 @@ export function MobileNotesList() {
             aria-label="Open Notes Folders"
           >
             <span className="vivo-dark-badge" aria-hidden="true">
-              {activeFolderObj ? (
+              {isTrashView ? (
+                <Trash2 size={18} color="#f87171" />
+              ) : activeFolderObj ? (
                 <FolderBadgeIcon color={activeFolderObj.color} size={20} />
               ) : (
                 <StickyNote size={19} color="#f5cc53" fill="#f5cc53" />
@@ -293,13 +312,27 @@ export function MobileNotesList() {
           </button>
 
           <div className="vivo-header-actions">
+            {isTrashView && notes.length > 0 && (
+              <button
+                type="button"
+                className="trash-empty-btn"
+                onClick={emptyTrash}
+                aria-label="Empty Trash"
+              >
+                Empty
+              </button>
+            )}
             <button
               type="button"
               className={`vivo-icon-btn ${searchOpen ? 'active' : ''}`}
               onClick={() => {
                 setNotifOpen(false);
                 setSearchOpen((prev) => !prev);
-                if (searchOpen) setQuery('');
+                if (searchOpen) {
+                  setQuery('');
+                  setPinnedOnlyFilter(false);
+                  setColorFilter('all');
+                }
               }}
               aria-label="Search notes"
               title="Search"
@@ -383,6 +416,35 @@ export function MobileNotesList() {
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
+          <div className="search-filter-row" role="group" aria-label="Filter notes">
+            <button
+              type="button"
+              className={`search-filter-chip ${!pinnedOnlyFilter && colorFilter === 'all' ? 'active' : ''}`}
+              onClick={() => {
+                setPinnedOnlyFilter(false);
+                setColorFilter('all');
+              }}
+            >
+              All
+            </button>
+            <button
+              type="button"
+              className={`search-filter-chip ${pinnedOnlyFilter ? 'active' : ''}`}
+              onClick={() => setPinnedOnlyFilter((prev) => !prev)}
+            >
+              Pinned
+            </button>
+            {(['yellow', 'pink', 'blue', 'green'] as FolderColor[]).map((c) => (
+              <button
+                key={c}
+                type="button"
+                className={`search-color-dot tone-${c} ${colorFilter === c ? 'active' : ''}`}
+                aria-label={`Filter ${c} notes`}
+                aria-pressed={colorFilter === c}
+                onClick={() => setColorFilter((prev) => (prev === c ? 'all' : c))}
+              />
+            ))}
+          </div>
         </div>
       </div>
 
@@ -391,11 +453,7 @@ export function MobileNotesList() {
           const dirty = isTabDirty(tab);
           const isChecked = selectedIds.includes(tab.id);
           const isRemoving = removingIds.includes(tab.id);
-          const snippet =
-            tab.content
-              .split('\n')
-              .map((l) => l.trim())
-              .find((l) => l.length > 0 && !l.startsWith('#')) ?? 'No additional text';
+          const snippet = buildSearchSnippet(tab.content, query);
           const noteTitle = tab.title.trim() || 'Untitled note';
 
           return (
@@ -442,6 +500,34 @@ export function MobileNotesList() {
                   >
                     {isChecked && <Check size={12} strokeWidth={3} />}
                   </span>
+                ) : isTrashView ? (
+                  <div className="trash-card-actions">
+                    <button
+                      type="button"
+                      className="trash-action-btn restore"
+                      aria-label={`Restore ${noteTitle}`}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        restoreTabs([tab.id]);
+                      }}
+                    >
+                      <RotateCcw size={13} />
+                      <span>Restore</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="trash-action-btn erase"
+                      aria-label={`Delete ${noteTitle} forever`}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        deleteTabsPermanently([tab.id]);
+                      }}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
                 ) : (
                   <button
                     type="button"
@@ -469,16 +555,16 @@ export function MobileNotesList() {
               </div>
 
               <div className="pastel-card-title-row">
-                <span className="pastel-card-title">{noteTitle}</span>
+                <span className="pastel-card-title">{renderHighlightedText(noteTitle, query)}</span>
               </div>
-              <div className="pastel-card-snippet">{snippet}</div>
+              <div className="pastel-card-snippet">{renderHighlightedText(snippet, query)}</div>
             </div>
           );
         })}
 
         {notes.length === 0 && (
           <div className="empty-folder-box">
-            <p>No notes in {folderTitle}.</p>
+            <p>{isTrashView ? 'Trash is empty.' : `No notes in ${folderTitle}.`}</p>
           </div>
         )}
       </div>
@@ -492,19 +578,42 @@ export function MobileNotesList() {
           aria-label="Delete selected"
         >
           <Trash2 size={17} />
-          <span>Delete ({selectedIds.length})</span>
+          <span>{isTrashView ? `Erase (${selectedIds.length})` : `Delete (${selectedIds.length})`}</span>
         </button>
       </div>
 
-      <button
-        type="button"
-        className={`mobile-fab notes-fab-attract ${selectionMode ? 'fab-hidden' : ''}`}
-        onClick={() => newTab(undefined, '')}
-        aria-label="Create new note"
-        title="New Note"
-      >
-        <Plus size={26} strokeWidth={2.4} />
-      </button>
+      {trashUndo && !selectionMode && !isTrashView && (
+        <div className="trash-undo-bar" role="status" aria-live="polite">
+          <span className="trash-undo-text">{trashUndo.label}</span>
+          <button
+            type="button"
+            className="trash-undo-btn"
+            onClick={() => restoreTabs(trashUndo.tabIds)}
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            className="trash-undo-close"
+            onClick={dismissTrashUndo}
+            aria-label="Dismiss undo notice"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
+
+      {!isTrashView && (
+        <button
+          type="button"
+          className={`mobile-fab notes-fab-attract ${selectionMode ? 'fab-hidden' : ''}`}
+          onClick={() => newTab(undefined, '')}
+          aria-label="Create new note"
+          title="New Note"
+        >
+          <Plus size={26} strokeWidth={2.4} />
+        </button>
+      )}
     </PullToRefresh>
   );
 }

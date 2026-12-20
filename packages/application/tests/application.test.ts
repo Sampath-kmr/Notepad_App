@@ -87,5 +87,15 @@ describe('@notepad/application', () => {
 
     const saved = await useCases.saveDocument({ ...opened!, content: 'Edited' });
     expect(saved.savedContent).toBe('Edited');
+
+    // Trash & restore reducer transitions
+    let state = makeState();
+    state = notepadReducer(state, { type: 'TRASH_TABS', tabIds: ['t1'], deletedAt: 5000 });
+    expect(state.tabs.find((t) => t.id === 't1')?.deletedAt).toBe(5000);
+    expect(state.tabs.some((t) => !t.deletedAt)).toBe(true);
+    state = notepadReducer(state, { type: 'RESTORE_TABS', tabIds: ['t1'] });
+    expect(state.tabs.find((t) => t.id === 't1')?.deletedAt).toBeNull();
+    state = notepadReducer(state, { type: 'DELETE_TABS_PERMANENTLY', tabIds: ['t1'] });
+    expect(state.tabs.some((t) => t.id === 't1')).toBe(false);
   });
 });

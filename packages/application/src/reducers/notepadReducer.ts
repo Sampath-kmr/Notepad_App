@@ -49,10 +49,20 @@ export interface NotepadState {
 }
 
 export type NotepadAction =
-  | { type: 'HYDRATE_WORKSPACE'; tabs: DocumentTab[]; folders?: NoteFolder[]; activeTabId: string; settings?: Partial<EditorSettings> }
+  | {
+      type: 'HYDRATE_WORKSPACE';
+      tabs: DocumentTab[];
+      folders?: NoteFolder[];
+      todos?: TodoItem[];
+      activeTabId: string;
+      settings?: Partial<EditorSettings>;
+    }
   | { type: 'NEW_TAB'; title?: string; content?: string; id?: string; folderId?: string | null; cardColor?: FolderColor }
   | { type: 'OPEN_TAB'; tab: DocumentTab }
   | { type: 'CLOSE_TAB'; tabId: string }
+  | { type: 'TRASH_TABS'; tabIds: string[]; deletedAt?: number }
+  | { type: 'RESTORE_TABS'; tabIds: string[] }
+  | { type: 'DELETE_TABS_PERMANENTLY'; tabIds: string[] }
   | { type: 'SWITCH_TAB'; tabId: string }
   | { type: 'RENAME_TAB'; tabId: string; title: string }
   | { type: 'TOGGLE_PIN_TAB'; tabId: string }
@@ -63,9 +73,12 @@ export type NotepadAction =
   | { type: 'SELECT_FOLDER'; filter: FolderFilter }
   | { type: 'SET_DRAWER_OPEN'; open: boolean }
   | { type: 'SET_MOBILE_PANEL'; panel: MobilePanel }
-  | { type: 'ADD_TODO'; text: string; dueLabel?: string; color?: FolderColor }
+  | { type: 'ADD_TODO'; text: string; dueLabel?: string; dueAt?: number | null; color?: FolderColor; id?: string }
   | { type: 'TOGGLE_TODO'; id: string }
   | { type: 'DELETE_TODO'; id: string }
+  | { type: 'MARK_TODO_REMINDED'; id: string; remindedAt: number }
+  | { type: 'RESTORE_BACKUP'; tabs: DocumentTab[]; folders: NoteFolder[]; todos: TodoItem[]; settings?: Partial<EditorSettings> }
+  | { type: 'APPLY_SYNC'; tabs: DocumentTab[]; folders: NoteFolder[]; todos: TodoItem[] }
   | { type: 'UPDATE_CONTENT'; tabId: string; content: string; cursorOffset?: number; recordHistory?: boolean }
   | { type: 'UPDATE_CURSOR'; tabId: string; cursorOffset: number }
   | { type: 'UNDO'; tabId: string }
@@ -96,13 +109,16 @@ export function notepadReducer(state: NotepadState, action: NotepadAction): Note
   switch (action.type) {
     case 'HYDRATE_WORKSPACE': {
       const tabs = action.tabs.length > 0 ? action.tabs : state.tabs;
-      const activeTabId = tabs.some((t) => t.id === action.activeTabId)
+      const activePool = tabs.filter((t) => !t.deletedAt);
+      const fallbackPool = activePool.length > 0 ? activePool : tabs;
+      const activeTabId = fallbackPool.some((t) => t.id === action.activeTabId)
         ? action.activeTabId
-        : tabs[0].id;
+        : fallbackPool[0].id;
       return {
         ...state,
         tabs,
         folders: action.folders ?? state.folders,
+        todos: action.todos ?? state.todos,
         activeTabId,
         settings: action.settings ? { ...state.settings, ...action.settings } : state.settings,
       };
@@ -172,6 +188,69 @@ export function notepadReducer(state: NotepadState, action: NotepadAction): Note
       return {
         ...state,
         tabs: remaining,
+        activeTabId: nextActiveId,
+      };
+    }
+
+    case 'TRASH_TABS': {
+      if (action.tabIds.length === 0) return state;
+      const idSet = new Set(action.tabIds);
+      const deletedAt = action.deletedAt ?? Date.now();
+      let nextTabs = state.tabs.map((t) =>
+        idSet.has(t.id) ? { ...t, deletedAt, pinned: false, updatedAt: deletedAt } : t,
+      );
+      let activePool = nextTabs.filter((t) => !t.deletedAt);
+      if (activePool.length === 0) {
+        const fresh = createDocumentTab({ title: 'Untitled.txt', content: '', savedContent: '' });
+        nextTabs = [...nextTabs, fresh];
+        activePool = [fresh];
+      }
+      const nextActiveId = activePool.some((t) => t.id === state.activeTabId)
+        ? state.activeTabId
+        : activePool[0].id;
+      return {
+        ...state,
+        tabs: nextTabs,
+        activeTabId: nextActiveId,
+      };
+    }
+
+    case 'RESTORE_TABS': {
+      if (action.tabIds.length === 0) return state;
+      const idSet = new Set(action.tabIds);
+      const folderIds = new Set(state.folders.map((f) => f.id));
+      const nextTabs = state.tabs.map((t) =>
+        idSet.has(t.id)
+          ? {
+              ...t,
+              deletedAt: null,
+              folderId: t.folderId && folderIds.has(t.folderId) ? t.folderId : null,
+              updatedAt: Date.now(),
+            }
+          : t,
+      );
+      return {
+        ...state,
+        tabs: nextTabs,
+      };
+    }
+
+    case 'DELETE_TABS_PERMANENTLY': {
+      if (action.tabIds.length === 0) return state;
+      const idSet = new Set(action.tabIds);
+      let nextTabs = state.tabs.filter((t) => !idSet.has(t.id));
+      let activePool = nextTabs.filter((t) => !t.deletedAt);
+      if (activePool.length === 0) {
+        const fresh = createDocumentTab({ title: 'Untitled.txt', content: '', savedContent: '' });
+        nextTabs = [...nextTabs, fresh];
+        activePool = [fresh];
+      }
+      const nextActiveId = activePool.some((t) => t.id === state.activeTabId)
+        ? state.activeTabId
+        : activePool[0].id;
+      return {
+        ...state,
+        tabs: nextTabs,
         activeTabId: nextActiveId,
       };
     }
@@ -286,8 +365,9 @@ export function notepadReducer(state: NotepadState, action: NotepadAction): Note
       return {
         ...state,
         todos: [
-          createTodoItem(trimmed, undefined, {
+          createTodoItem(trimmed, action.id, {
             dueLabel: action.dueLabel,
+            dueAt: action.dueAt ?? null,
             color: action.color,
           }),
           ...state.todos,
@@ -296,10 +376,11 @@ export function notepadReducer(state: NotepadState, action: NotepadAction): Note
     }
 
     case 'TOGGLE_TODO': {
+      const now = Date.now();
       return {
         ...state,
         todos: state.todos.map((t) =>
-          t.id === action.id ? { ...t, completed: !t.completed } : t,
+          t.id === action.id ? { ...t, completed: !t.completed, updatedAt: now } : t,
         ),
       };
     }
@@ -308,6 +389,49 @@ export function notepadReducer(state: NotepadState, action: NotepadAction): Note
       return {
         ...state,
         todos: state.todos.filter((t) => t.id !== action.id),
+      };
+    }
+
+    case 'MARK_TODO_REMINDED': {
+      return {
+        ...state,
+        todos: state.todos.map((t) =>
+          t.id === action.id ? { ...t, remindedAt: action.remindedAt } : t,
+        ),
+      };
+    }
+
+    case 'RESTORE_BACKUP': {
+      const tabs =
+        action.tabs.length > 0
+          ? action.tabs
+          : [createDocumentTab({ title: 'Untitled.txt', content: '', savedContent: '' })];
+      const activePool = tabs.filter((t) => !t.deletedAt);
+      const fallbackPool = activePool.length > 0 ? activePool : tabs;
+      return {
+        ...state,
+        tabs,
+        folders: action.folders,
+        todos: action.todos,
+        activeTabId: fallbackPool[0].id,
+        selectedFolder: 'all',
+        settings: action.settings ? { ...state.settings, ...action.settings } : state.settings,
+      };
+    }
+
+    case 'APPLY_SYNC': {
+      const tabs = action.tabs.length > 0 ? action.tabs : state.tabs;
+      const activePool = tabs.filter((t) => !t.deletedAt);
+      const fallbackPool = activePool.length > 0 ? activePool : tabs;
+      const nextActiveId = fallbackPool.some((t) => t.id === state.activeTabId)
+        ? state.activeTabId
+        : fallbackPool[0].id;
+      return {
+        ...state,
+        tabs,
+        folders: action.folders,
+        todos: action.todos,
+        activeTabId: nextActiveId,
       };
     }
 

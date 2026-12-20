@@ -19,7 +19,16 @@ const SHORTCUTS: Array<[string, string]> = [
   ['Zen Focus Mode', 'F11'],
 ];
 
-const QUICK_REMINDERS = ['Today, 6:00 PM', 'Tomorrow, 9:30 AM', 'Every day'];
+const QUICK_REMINDERS = ['In 15 min', 'In 1 hour', 'Today, 6:00 PM', 'Tomorrow, 9:30 AM', 'Every day'];
+
+function formatDueTimestamp(ms: number): string {
+  return new Date(ms).toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
 
 export function Modals() {
   const {
@@ -41,6 +50,8 @@ export function Modals() {
 
   const [todoText, setTodoText] = useState('');
   const [todoDue, setTodoDue] = useState('');
+  const [todoDueAt, setTodoDueAt] = useState<number | null>(null);
+  const [todoDueInput, setTodoDueInput] = useState('');
   const [todoColor, setTodoColor] = useState<FolderColor>('blue');
 
   useEffect(() => {
@@ -367,9 +378,11 @@ export function Modals() {
           onSubmit={(e) => {
             e.preventDefault();
             if (todoText.trim()) {
-              addTodo(todoText.trim(), todoDue.trim() || undefined, todoColor);
+              addTodo(todoText.trim(), todoDue.trim() || undefined, todoColor, todoDueAt);
               setTodoText('');
               setTodoDue('');
+              setTodoDueAt(null);
+              setTodoDueInput('');
               close();
             }
           }}
@@ -399,17 +412,59 @@ export function Modals() {
             className="goto-input"
             type="text"
             value={todoDue}
-            onChange={(e) => setTodoDue(e.target.value)}
-            placeholder="Reminder / time (optional)..."
+            onChange={(e) => {
+              setTodoDue(e.target.value);
+              if (!e.target.value.trim()) setTodoDueAt(null);
+            }}
+            placeholder="Reminder label (optional)..."
           />
+
+          <label className="todo-datetime-label">
+            <span>Schedule Reminder</span>
+            <input
+              type="datetime-local"
+              className="todo-datetime-input"
+              aria-label="Reminder date and time"
+              value={todoDueInput}
+              onChange={(e) => {
+                const val = e.target.value;
+                setTodoDueInput(val);
+                if (!val) {
+                  setTodoDueAt(null);
+                  return;
+                }
+                const parsed = new Date(val).getTime();
+                if (!Number.isNaN(parsed)) {
+                  setTodoDueAt(parsed);
+                  setTodoDue(formatDueTimestamp(parsed));
+                }
+              }}
+            />
+          </label>
 
           <div className="parent-chip-grid">
             {QUICK_REMINDERS.map((r) => (
               <button
                 key={r}
                 type="button"
-                className={`parent-pill-btn ${todoDue === r ? 'active' : ''}`}
-                onClick={() => setTodoDue(todoDue === r ? '' : r)}
+                className={`parent-pill-btn ${todoDue === r || (r === 'In 15 min' && todoDueAt !== null && todoDue.startsWith('In 15 min')) ? 'active' : ''}`}
+                onClick={() => {
+                  if (r === 'In 15 min') {
+                    const targetMs = Date.now() + 15 * 60_000;
+                    setTodoDueAt(targetMs);
+                    setTodoDue(`In 15 min · ${formatDueTimestamp(targetMs)}`);
+                    setTodoDueInput('');
+                  } else if (r === 'In 1 hour') {
+                    const targetMs = Date.now() + 60 * 60_000;
+                    setTodoDueAt(targetMs);
+                    setTodoDue(`In 1 hour · ${formatDueTimestamp(targetMs)}`);
+                    setTodoDueInput('');
+                  } else {
+                    setTodoDueAt(null);
+                    setTodoDueInput('');
+                    setTodoDue(todoDue === r ? '' : r);
+                  }
+                }}
               >
                 {r}
               </button>

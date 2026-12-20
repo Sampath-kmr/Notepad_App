@@ -13,6 +13,7 @@ import {
   notepadReducer,
   type ActiveModal,
   type ApkUpdateInfo,
+  type CloudSyncConfig,
   type MobilePanel,
   type NativePlatformPort,
   type NotepadState,
@@ -22,6 +23,11 @@ export type ApkDownloadState =
   | { status: 'idle' }
   | { status: 'downloading'; progress: number | null }
   | { status: 'installing' };
+
+export interface TrashUndoNotice {
+  tabIds: string[];
+  label: string;
+}
 import {
   DEFAULT_FIND_STATE,
   DEFAULT_SETTINGS,
@@ -42,11 +48,13 @@ import {
   CapacitorFileSystemService,
   CapacitorNativePlatformAdapter,
   CapacitorPreferencesAdapter,
+  CloudSyncClient,
   SessionStorageAdapter,
   SqliteDocumentRepository,
 } from '@notepad/infrastructure';
 import {
   CURRENT_APP_VERSION,
+  generateId,
   getThemeMeta,
   type LineEnding,
   type MobileScreenRoute,
@@ -62,6 +70,11 @@ interface NotepadContextValue {
   shareActiveDocument: () => Promise<void>;
   closeTab: (tabId: string) => void;
   deleteTabs: (tabIds: string[]) => void;
+  restoreTabs: (tabIds: string[]) => void;
+  deleteTabsPermanently: (tabIds: string[]) => void;
+  emptyTrash: () => void;
+  trashUndo: TrashUndoNotice | null;
+  dismissTrashUndo: () => void;
   switchTab: (tabId: string) => void;
   renameTab: (tabId: string, title: string) => void;
   togglePinTab: (tabId: string) => void;
@@ -72,9 +85,16 @@ interface NotepadContextValue {
   selectFolder: (filter: FolderFilter) => void;
   setDrawerOpen: (open: boolean) => void;
   setMobilePanel: (panel: MobilePanel) => void;
-  addTodo: (text: string, dueLabel?: string, color?: FolderColor) => void;
+  addTodo: (text: string, dueLabel?: string, color?: FolderColor, dueAt?: number | null) => void;
   toggleTodo: (id: string) => void;
   deleteTodo: (id: string) => void;
+  exportBackup: () => Promise<void>;
+  importBackup: () => Promise<void>;
+  cloudSync: CloudSyncConfig;
+  syncBusy: boolean;
+  updateCloudSync: (patch: Partial<CloudSyncConfig>) => void;
+  syncNow: (silent?: boolean) => Promise<boolean>;
+  testSyncConnection: () => Promise<boolean>;
   updateContent: (content: string, cursorOffset?: number) => void;
   updateCursor: (cursorOffset: number) => void;
   undo: () => void;
@@ -110,6 +130,37 @@ const NotepadContext = createContext<NotepadContextValue | null>(null);
 
 const TODOS_KEY = 'todos_v1';
 const DISMISSED_APK_UPDATE_KEY = 'notepad_dismissed_apk_version';
+const CLOUD_SYNC_CONFIG_KEY = 'notepad_cloud_sync_v1';
+const DEFAULT_CLOUD_SYNC_CONFIG: CloudSyncConfig = {
+  enabled: false,
+  serverUrl: 'http://localhost:4100',
+  syncKey: '',
+  lastSyncedAt: null,
+};
+
+function readCloudSyncConfig(): CloudSyncConfig {
+  try {
+    const raw = window.localStorage.getItem(CLOUD_SYNC_CONFIG_KEY);
+    if (!raw) return { ...DEFAULT_CLOUD_SYNC_CONFIG };
+    const parsed = JSON.parse(raw) as Partial<CloudSyncConfig>;
+    return {
+      enabled: Boolean(parsed.enabled),
+      serverUrl: typeof parsed.serverUrl === 'string' && parsed.serverUrl.trim() ? parsed.serverUrl : DEFAULT_CLOUD_SYNC_CONFIG.serverUrl,
+      syncKey: typeof parsed.syncKey === 'string' ? parsed.syncKey : '',
+      lastSyncedAt: typeof parsed.lastSyncedAt === 'number' ? parsed.lastSyncedAt : null,
+    };
+  } catch {
+    return { ...DEFAULT_CLOUD_SYNC_CONFIG };
+  }
+}
+
+function writeCloudSyncConfig(config: CloudSyncConfig): void {
+  try {
+    window.localStorage.setItem(CLOUD_SYNC_CONFIG_KEY, JSON.stringify(config));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function readDismissedApkVersion(): string | null {
   try {
@@ -187,8 +238,12 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
   const [availableApkUpdate, setAvailableApkUpdate] = useState<ApkUpdateInfo | null>(null);
   const [apkUpdateManual, setApkUpdateManual] = useState(false);
   const [apkDownloadState, setApkDownloadState] = useState<ApkDownloadState>({ status: 'idle' });
+  const [trashUndo, setTrashUndo] = useState<TrashUndoNotice | null>(null);
+  const [cloudSync, setCloudSync] = useState<CloudSyncConfig>(readCloudSyncConfig);
+  const [syncBusy, setSyncBusy] = useState(false);
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const trashUndoTimerRef = useRef<number | null>(null);
   const overlayBackHandlersRef = useRef<Set<() => boolean>>(new Set());
 
   const registerOverlayBackHandler = useCallback((handler: () => boolean) => {
@@ -198,6 +253,7 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
     };
   }, []);
   const hydratedRef = useRef(false);
+  const skipNextAutoSyncRef = useRef(false);
 
   const docsRepo = useMemo(() => new SqliteDocumentRepository(), []);
   const sessionAdapter = useMemo(() => new SessionStorageAdapter(), []);
@@ -211,6 +267,7 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
     () => new DocumentUseCases(docsRepo, prefsRepo, fileService),
     [docsRepo, fileService, prefsRepo],
   );
+  const cloudSyncClient = useMemo(() => new CloudSyncClient(), []);
 
   const activeTab = useMemo(
     () => state.tabs.find((t) => t.id === state.activeTabId) ?? state.tabs[0],
@@ -220,13 +277,23 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
   // Hydrate offline-first SQLite workspace + Capacitor Preferences on mount
   useEffect(() => {
     let active = true;
-    void useCases.loadWorkspace().then((ws) => {
+    void useCases.loadWorkspace().then(async (ws) => {
+      if (!active) return;
+      let resolvedTodos = ws.todos;
+      if (resolvedTodos.length === 0) {
+        const seeded = loadInitialTodos(sessionAdapter);
+        resolvedTodos = seeded;
+        for (const item of seeded) {
+          await useCases.saveTodo(item);
+        }
+      }
       if (!active) return;
       hydratedRef.current = true;
       dispatch({
         type: 'HYDRATE_WORKSPACE',
         tabs: ws.tabs,
         folders: ws.folders,
+        todos: resolvedTodos,
         activeTabId: ws.activeTabId,
         settings: ws.settings ?? undefined,
       });
@@ -234,7 +301,7 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
     return () => {
       active = false;
     };
-  }, [useCases]);
+  }, [sessionAdapter, useCases]);
 
   // Background check for newer Android APK releases (never blocks offline launch or web)
   useEffect(() => {
@@ -277,10 +344,18 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
     return () => window.clearTimeout(timer);
   }, [activeTab, docsRepo, prefsRepo, state.activeTabId, state.settings]);
 
-  // Persist todos to local session storage
+  // Persist todos to legacy session storage mirror as well as SQLite
   useEffect(() => {
     sessionAdapter.setJSON(TODOS_KEY, state.todos);
   }, [sessionAdapter, state.todos]);
+
+  useEffect(() => {
+    return () => {
+      if (trashUndoTimerRef.current !== null) {
+        window.clearTimeout(trashUndoTimerRef.current);
+      }
+    };
+  }, []);
 
   // Update browser/WebView title
   useEffect(() => {
@@ -339,6 +414,7 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
         type: 'HYDRATE_WORKSPACE',
         tabs: ws.tabs,
         folders: ws.folders,
+        todos: ws.todos.length > 0 ? ws.todos : undefined,
         activeTabId: ws.tabs.some((t) => t.id === state.activeTabId)
           ? state.activeTabId
           : ws.activeTabId,
@@ -463,17 +539,85 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
     [state.tabs, useCases],
   );
 
+  const dismissTrashUndo = useCallback(() => {
+    if (trashUndoTimerRef.current !== null) {
+      window.clearTimeout(trashUndoTimerRef.current);
+      trashUndoTimerRef.current = null;
+    }
+    setTrashUndo(null);
+  }, []);
+
   const deleteTabs = useCallback(
+    (tabIds: string[]) => {
+      if (tabIds.length === 0) return;
+      const now = Date.now();
+      for (const id of tabIds) {
+        const target = state.tabs.find((t) => t.id === id);
+        if (target) {
+          void docsRepo.saveDocument({ ...target, deletedAt: now, pinned: false, updatedAt: now });
+        }
+      }
+      dispatch({ type: 'TRASH_TABS', tabIds, deletedAt: now });
+      const label =
+        tabIds.length === 1
+          ? `Moved "${state.tabs.find((t) => t.id === tabIds[0])?.title || 'note'}" to Trash`
+          : `Moved ${tabIds.length} notes to Trash`;
+      if (trashUndoTimerRef.current !== null) {
+        window.clearTimeout(trashUndoTimerRef.current);
+      }
+      setTrashUndo({ tabIds, label });
+      trashUndoTimerRef.current = window.setTimeout(() => {
+        setTrashUndo(null);
+        trashUndoTimerRef.current = null;
+      }, 4500);
+      showToast(label);
+    },
+    [docsRepo, showToast, state.tabs],
+  );
+
+  const restoreTabs = useCallback(
+    (tabIds: string[]) => {
+      if (tabIds.length === 0) return;
+      const folderIds = new Set(state.folders.map((f) => f.id));
+      for (const id of tabIds) {
+        const target = state.tabs.find((t) => t.id === id);
+        if (target) {
+          void docsRepo.saveDocument({
+            ...target,
+            deletedAt: null,
+            folderId: target.folderId && folderIds.has(target.folderId) ? target.folderId : null,
+            updatedAt: Date.now(),
+          });
+        }
+      }
+      dispatch({ type: 'RESTORE_TABS', tabIds });
+      dismissTrashUndo();
+      showToast(
+        tabIds.length === 1 ? 'Note restored' : `Restored ${tabIds.length} notes`,
+      );
+    },
+    [dismissTrashUndo, docsRepo, showToast, state.folders, state.tabs],
+  );
+
+  const deleteTabsPermanently = useCallback(
     (tabIds: string[]) => {
       if (tabIds.length === 0) return;
       for (const id of tabIds) {
         void useCases.deleteDocument(id);
-        dispatch({ type: 'CLOSE_TAB', tabId: id });
       }
-      showToast(`Deleted ${tabIds.length} ${tabIds.length === 1 ? 'note' : 'notes'}`);
+      dispatch({ type: 'DELETE_TABS_PERMANENTLY', tabIds });
+      showToast(
+        tabIds.length === 1 ? 'Deleted permanently' : `Deleted ${tabIds.length} notes permanently`,
+      );
     },
     [showToast, useCases],
   );
+
+  const emptyTrash = useCallback(() => {
+    const trashedIds = state.tabs.filter((t) => Boolean(t.deletedAt)).map((t) => t.id);
+    if (trashedIds.length === 0) return;
+    deleteTabsPermanently(trashedIds);
+  }, [deleteTabsPermanently, state.tabs]);
 
   const switchTab = useCallback(
     (tabId: string) => {
@@ -516,17 +660,216 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
     [docsRepo, state.tabs],
   );
 
-  const addTodo = useCallback((text: string, dueLabel?: string, color?: FolderColor) => {
-    dispatch({ type: 'ADD_TODO', text, dueLabel, color });
+  const addTodo = useCallback(
+    (text: string, dueLabel?: string, color?: FolderColor, dueAt?: number | null) => {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      const item = createTodoItem(trimmed, generateId(), {
+        dueLabel,
+        dueAt: dueAt ?? null,
+        color,
+      });
+      void useCases.saveTodo(item);
+      dispatch({
+        type: 'ADD_TODO',
+        id: item.id,
+        text: item.text,
+        dueLabel: item.dueLabel,
+        dueAt: item.dueAt,
+        color: item.color,
+      });
+    },
+    [useCases],
+  );
+
+  const toggleTodo = useCallback(
+    (id: string) => {
+      const existing = state.todos.find((t) => t.id === id);
+      if (existing) {
+        void useCases.saveTodo({
+          ...existing,
+          completed: !existing.completed,
+          updatedAt: Date.now(),
+        });
+      }
+      dispatch({ type: 'TOGGLE_TODO', id });
+    },
+    [state.todos, useCases],
+  );
+
+  const deleteTodo = useCallback(
+    (id: string) => {
+      void useCases.deleteTodo(id);
+      dispatch({ type: 'DELETE_TODO', id });
+    },
+    [useCases],
+  );
+
+  // Check due to-do reminders periodically and trigger notification + toast
+  useEffect(() => {
+    const checkDueReminders = () => {
+      const now = Date.now();
+      for (const item of state.todos) {
+        if (
+          !item.completed &&
+          !item.remindedAt &&
+          typeof item.dueAt === 'number' &&
+          item.dueAt <= now
+        ) {
+          dispatch({ type: 'MARK_TODO_REMINDED', id: item.id, remindedAt: now });
+          void useCases.saveTodo({ ...item, remindedAt: now });
+          showToast(`Reminder: ${item.text}`);
+          const numericId = Math.abs(
+            item.id.split('').reduce((acc, ch) => ((acc << 5) - acc + ch.charCodeAt(0)) | 0, 1),
+          );
+          void nativePlatform.showReminderNotification?.(
+            'NotePad Studio Reminder',
+            item.text,
+            numericId,
+          );
+        }
+      }
+    };
+
+    checkDueReminders();
+    const timer = window.setInterval(checkDueReminders, 20000);
+    return () => window.clearInterval(timer);
+  }, [nativePlatform, showToast, state.todos, useCases]);
+
+  const exportBackup = useCallback(async () => {
+    let profileName: string | undefined;
+    try {
+      profileName = window.localStorage.getItem('notepad_profile_name') ?? undefined;
+    } catch {
+      profileName = undefined;
+    }
+    const result = await useCases.exportWorkspaceBackup({
+      profileName,
+      tabs: state.tabs,
+      folders: state.folders,
+      todos: state.todos,
+      settings: state.settings as unknown as Record<string, unknown>,
+    });
+    if (!result.cancelled) {
+      showToast(`Backup saved (${result.fileName})`);
+    }
+  }, [showToast, state.folders, state.settings, state.tabs, state.todos, useCases]);
+
+  const importBackup = useCallback(async () => {
+    try {
+      const backup = await useCases.importWorkspaceBackup();
+      if (!backup) return;
+      if (backup.profileName) {
+        try {
+          window.localStorage.setItem('notepad_profile_name', backup.profileName);
+        } catch {
+          // ignore
+        }
+      }
+      dispatch({
+        type: 'RESTORE_BACKUP',
+        tabs: backup.tabs,
+        folders: backup.folders,
+        todos: backup.todos,
+        settings: backup.settings as Partial<EditorSettings> | undefined,
+      });
+      showToast(`Restored ${backup.tabs.length} notes & ${backup.todos.length} to-dos`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Invalid backup file');
+    }
+  }, [showToast, useCases]);
+
+  const updateCloudSync = useCallback((patch: Partial<CloudSyncConfig>) => {
+    setCloudSync((prev) => {
+      const next = { ...prev, ...patch };
+      writeCloudSyncConfig(next);
+      return next;
+    });
   }, []);
 
-  const toggleTodo = useCallback((id: string) => {
-    dispatch({ type: 'TOGGLE_TODO', id });
-  }, []);
+  const syncNow = useCallback(
+    async (silent = false): Promise<boolean> => {
+      if (syncBusy) return false;
+      setSyncBusy(true);
+      try {
+        const result = await cloudSyncClient.syncWorkspace({
+          serverUrl: cloudSync.serverUrl,
+          syncKey: cloudSync.syncKey,
+          tabs: state.tabs,
+          folders: state.folders,
+          todos: state.todos,
+        });
+        for (const folder of result.folders) {
+          await docsRepo.saveFolder(folder);
+        }
+        for (const tab of result.tabs) {
+          await docsRepo.saveDocument(tab);
+        }
+        for (const todo of result.todos) {
+          await useCases.saveTodo(todo);
+        }
+        skipNextAutoSyncRef.current = true;
+        dispatch({
+          type: 'APPLY_SYNC',
+          tabs: result.tabs,
+          folders: result.folders,
+          todos: result.todos,
+        });
+        updateCloudSync({ lastSyncedAt: result.serverTime });
+        if (!silent) {
+          showToast(`Synced ${result.tabs.filter((t) => !t.deletedAt).length} notes`);
+        }
+        return true;
+      } catch (err) {
+        if (!silent) {
+          showToast(err instanceof Error ? err.message : 'Cloud sync failed');
+        }
+        return false;
+      } finally {
+        setSyncBusy(false);
+      }
+    },
+    [
+      cloudSync.serverUrl,
+      cloudSync.syncKey,
+      cloudSyncClient,
+      docsRepo,
+      showToast,
+      state.folders,
+      state.tabs,
+      state.todos,
+      syncBusy,
+      updateCloudSync,
+      useCases,
+    ],
+  );
 
-  const deleteTodo = useCallback((id: string) => {
-    dispatch({ type: 'DELETE_TODO', id });
-  }, []);
+  const testSyncConnection = useCallback(async (): Promise<boolean> => {
+    try {
+      const health = await cloudSyncClient.checkHealth(cloudSync.serverUrl);
+      showToast(health.ok ? 'Sync server connected' : 'Sync server unreachable');
+      return health.ok;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Cannot reach sync server');
+      return false;
+    }
+  }, [cloudSync.serverUrl, cloudSyncClient, showToast]);
+
+  const syncNowRef = useRef(syncNow);
+  syncNowRef.current = syncNow;
+
+  // Debounced background cloud sync when enabled
+  useEffect(() => {
+    if (!hydratedRef.current || !cloudSync.enabled || !cloudSync.syncKey.trim()) return;
+    if (skipNextAutoSyncRef.current) {
+      skipNextAutoSyncRef.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void syncNowRef.current(true);
+    }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [cloudSync.enabled, cloudSync.syncKey, state.folders, state.tabs, state.todos]);
 
   const moveTabToFolder = useCallback(
     (tabId: string, folderId: string | null) => {
@@ -752,6 +1095,11 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
       shareActiveDocument,
       closeTab,
       deleteTabs,
+      restoreTabs,
+      deleteTabsPermanently,
+      emptyTrash,
+      trashUndo,
+      dismissTrashUndo,
       switchTab,
       renameTab,
       togglePinTab,
@@ -765,6 +1113,13 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
       addTodo,
       toggleTodo,
       deleteTodo,
+      exportBackup,
+      importBackup,
+      cloudSync,
+      syncBusy,
+      updateCloudSync,
+      syncNow,
+      testSyncConnection,
       updateContent,
       updateCursor,
       undo,
@@ -804,6 +1159,11 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
       shareActiveDocument,
       closeTab,
       deleteTabs,
+      restoreTabs,
+      deleteTabsPermanently,
+      emptyTrash,
+      trashUndo,
+      dismissTrashUndo,
       switchTab,
       renameTab,
       togglePinTab,
@@ -817,6 +1177,13 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
       addTodo,
       toggleTodo,
       deleteTodo,
+      exportBackup,
+      importBackup,
+      cloudSync,
+      syncBusy,
+      updateCloudSync,
+      syncNow,
+      testSyncConnection,
       updateContent,
       updateCursor,
       undo,
