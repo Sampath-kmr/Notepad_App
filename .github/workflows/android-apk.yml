@@ -88,7 +88,7 @@ jobs:
             fs.writeFileSync('/tmp/release-notes.md', notes + '\n');
           " "$VERSION"
 
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > /tmp/notepad-signing.keystore
             KS_BYTES=$(wc -c < /tmp/notepad-signing.keystore)
             echo "Decoded keystore bytes: $KS_BYTES"
@@ -96,7 +96,35 @@ jobs:
               echo "::error::Keystore verify failed (${KS_BYTES} bytes): ${KEYTOOL_OUT//$'\n'/ | }"
               exit 1
             fi
+
+            cat <<'EOF' > /tmp/VerifyKey.java
+            import java.io.File;
+            import java.security.KeyStore;
+            public class VerifyKey {
+              public static void main(String[] args) throws Exception {
+                KeyStore ks = KeyStore.getInstance(new File(args[0]), args[1].toCharArray());
+                if (ks.getKey(args[2], args[3].toCharArray()) == null) {
+                  throw new IllegalStateException("Missing key alias");
+                }
+              }
+            }
+            EOF
+
+            RESOLVED_PASS=""
+            if [ -n "$ANDROID_KEY_PASSWORD" ] && java /tmp/VerifyKey.java /tmp/notepad-signing.keystore "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD" >/dev/null 2>&1; then
+              RESOLVED_PASS="$ANDROID_KEY_PASSWORD"
+            elif java /tmp/VerifyKey.java /tmp/notepad-signing.keystore "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_ALIAS" "$ANDROID_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
+              RESOLVED_PASS="$ANDROID_KEYSTORE_PASSWORD"
+              echo "Using ANDROID_KEYSTORE_PASSWORD as PKCS12 key password."
+            else
+              ERR_MSG=$(java /tmp/VerifyKey.java /tmp/notepad-signing.keystore "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_ALIAS" "${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}" 2>&1 | head -n 5 | tr '\n' ' ')
+              echo "::error::Private key decryption failed in CI Java: $ERR_MSG"
+              exit 1
+            fi
+            rm -f /tmp/VerifyKey.java
+            echo "::add-mask::$RESOLVED_PASS"
             echo "ANDROID_KEYSTORE_PATH=/tmp/notepad-signing.keystore" >> "$GITHUB_ENV"
+            echo "RESOLVED_KEY_PASSWORD=$RESOLVED_PASS" >> "$GITHUB_ENV"
           else
             echo "::warning::ANDROID_KEYSTORE_* secrets are not fully configured; building with ephemeral debug keystore (Android in-place updates require fixed keystore secrets)."
           fi
@@ -105,7 +133,7 @@ jobs:
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ env.RESOLVED_KEY_PASSWORD }}
         run: |
           mkdir -p "$HOME/.gradle/init.d"
           cat <<'EOF' > "$HOME/.gradle/init.d/maven-mirror.gradle"
