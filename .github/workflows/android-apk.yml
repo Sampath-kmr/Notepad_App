@@ -111,7 +111,10 @@ jobs:
           cd apps/notepad-web/android
           if ! ./gradlew assembleDebug --no-daemon > /tmp/gradle.log 2>&1; then
             cat /tmp/gradle.log
-            ERR_TAIL=$(grep -iE "error:|exception|failed|cannot|incorrect|cause:" /tmp/gradle.log | tail -n 12 | tr '\n' ' ' || tail -n 12 /tmp/gradle.log | tr '\n' ' ')
+            ERR_TAIL=$(sed -n '/\* What went wrong:/,/\* Try:/p' /tmp/gradle.log | head -n 15 | tr '\n' ' ')
+            if [ -z "$ERR_TAIL" ]; then
+              ERR_TAIL=$(tail -n 15 /tmp/gradle.log | tr '\n' ' ')
+            fi
             echo "::error::Gradle assembleDebug failed: $ERR_TAIL"
             exit 1
           fi
