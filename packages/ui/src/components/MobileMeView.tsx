@@ -3,6 +3,7 @@ import {
   Download,
   FolderOpen,
   HelpCircle,
+  Loader2,
   Palette,
   Pencil,
   RotateCcw,
@@ -52,6 +53,7 @@ export function MobileMeView() {
     registerOverlayBackHandler,
     refreshWorkspace,
     availableApkUpdate,
+    apkDownloadState,
     openApkUpdatePopup,
   } = useNotepad();
 
@@ -180,8 +182,17 @@ export function MobileMeView() {
               aria-label={`Update to version ${availableApkUpdate.version}`}
               title={`Update to v${availableApkUpdate.version}`}
             >
-              <Download size={12.5} strokeWidth={2.4} aria-hidden="true" />
-              <span>Update</span>
+              {apkDownloadState.status !== 'idle' ? (
+                <>
+                  <Loader2 size={12.5} strokeWidth={2.4} className="apk-update-spin" aria-hidden="true" />
+                  <span>Updating...</span>
+                </>
+              ) : (
+                <>
+                  <Download size={12.5} strokeWidth={2.4} aria-hidden="true" />
+                  <span>Update</span>
+                </>
+              )}
             </button>
           )}
         </div>

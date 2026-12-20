@@ -17,6 +17,11 @@ import {
   type NativePlatformPort,
   type NotepadState,
 } from '@notepad/application';
+
+export type ApkDownloadState =
+  | { status: 'idle' }
+  | { status: 'downloading'; progress: number | null }
+  | { status: 'installing' };
 import {
   DEFAULT_FIND_STATE,
   DEFAULT_SETTINGS,
@@ -95,6 +100,7 @@ interface NotepadContextValue {
   apkUpdate: ApkUpdateInfo | null;
   availableApkUpdate: ApkUpdateInfo | null;
   apkUpdateManual: boolean;
+  apkDownloadState: ApkDownloadState;
   openApkUpdatePopup: () => void;
   dismissApkUpdate: () => void;
   downloadApkUpdate: () => void;
@@ -180,6 +186,7 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
   const [apkUpdate, setApkUpdate] = useState<ApkUpdateInfo | null>(null);
   const [availableApkUpdate, setAvailableApkUpdate] = useState<ApkUpdateInfo | null>(null);
   const [apkUpdateManual, setApkUpdateManual] = useState(false);
+  const [apkDownloadState, setApkDownloadState] = useState<ApkDownloadState>({ status: 'idle' });
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const overlayBackHandlersRef = useRef<Set<() => boolean>>(new Set());
@@ -350,21 +357,57 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
   }, [availableApkUpdate]);
 
   const dismissApkUpdate = useCallback(() => {
+    if (apkDownloadState.status !== 'idle') return;
     setApkUpdateManual(false);
     setApkUpdate((prev) => {
       if (prev) writeDismissedApkVersion(prev.version);
       return null;
     });
-  }, []);
+  }, [apkDownloadState.status]);
 
   const downloadApkUpdate = useCallback(() => {
+    if (apkDownloadState.status !== 'idle') return;
     const target = apkUpdate ?? availableApkUpdate;
     if (!target) return;
-    nativePlatform.openExternalUrl(target.downloadUrl);
-    showToast(`Downloading NotePad Studio v${target.version}...`);
-    setApkUpdateManual(false);
-    setApkUpdate(null);
-  }, [apkUpdate, availableApkUpdate, nativePlatform, showToast]);
+
+    if (!nativePlatform.downloadAndInstallApk) {
+      nativePlatform.openExternalUrl(target.downloadUrl);
+      showToast(`Downloading NotePad Studio v${target.version}...`);
+      setApkUpdateManual(false);
+      setApkUpdate(null);
+      return;
+    }
+
+    setApkDownloadState({ status: 'downloading', progress: null });
+    void nativePlatform
+      .downloadAndInstallApk(target.downloadUrl, (event) => {
+        setApkDownloadState(
+          event.status === 'installing'
+            ? { status: 'installing' }
+            : { status: 'downloading', progress: event.progress },
+        );
+      })
+      .then((started) => {
+        setApkDownloadState({ status: 'idle' });
+        if (started) {
+          showToast(`Opening NotePad Studio v${target.version} installer...`);
+          setApkUpdateManual(false);
+          setApkUpdate(null);
+          return;
+        }
+        nativePlatform.openExternalUrl(target.downloadUrl);
+        showToast(`Downloading NotePad Studio v${target.version}...`);
+        setApkUpdateManual(false);
+        setApkUpdate(null);
+      })
+      .catch(() => {
+        setApkDownloadState({ status: 'idle' });
+        nativePlatform.openExternalUrl(target.downloadUrl);
+        showToast(`Downloading NotePad Studio v${target.version}...`);
+        setApkUpdateManual(false);
+        setApkUpdate(null);
+      });
+  }, [apkDownloadState.status, apkUpdate, availableApkUpdate, nativePlatform, showToast]);
 
   const focusEditor = useCallback((selectionStart?: number, selectionEnd?: number) => {
     window.requestAnimationFrame(() => {
@@ -747,6 +790,7 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
       apkUpdate,
       availableApkUpdate,
       apkUpdateManual,
+      apkDownloadState,
       openApkUpdatePopup,
       dismissApkUpdate,
       downloadApkUpdate,
@@ -798,6 +842,7 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
       apkUpdate,
       availableApkUpdate,
       apkUpdateManual,
+      apkDownloadState,
       openApkUpdatePopup,
       dismissApkUpdate,
       downloadApkUpdate,

@@ -440,7 +440,53 @@ describe('@notepad/ui components', () => {
     expect(within(dialog).getByText('v1.5')).toBeTruthy();
     expect(within(dialog).getByText('Smoother To-do button animation')).toBeTruthy();
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Download APK' }));
+    // Test in-app download progress and native installer trigger without browser fallback
+    let resolveInstall!: (started: boolean) => void;
+    const downloadAndInstallApk = vi.fn(
+      (_url: string, onProgress?: (ev: { progress: number | null; status: 'downloading' | 'installing' }) => void) =>
+        new Promise<boolean>((resolve) => {
+          onProgress?.({ progress: 45, status: 'downloading' });
+          resolveInstall = resolve;
+        }),
+    );
+    cleanup();
+    render(
+      <NotepadProvider
+        nativePlatformOverride={{
+          ...mockPlatform,
+          downloadAndInstallApk,
+        }}
+      >
+        <TestShell />
+        <ApkUpdatePopup ready={true} />
+      </NotepadProvider>,
+    );
+    const inAppDialog = await screen.findByRole('dialog', { name: 'New APK Update Available' });
+    fireEvent.click(within(inAppDialog).getByRole('button', { name: 'Update Now' }));
+    expect(downloadAndInstallApk).toHaveBeenCalledWith(
+      'https://github.com/Sampath-kmr/Notepad_App/releases/download/v1.5/NotePad-Studio.apk',
+      expect.any(Function),
+    );
+    expect(within(inAppDialog).getByText('Downloading update in background... 45%')).toBeTruthy();
+    expect(within(inAppDialog).getByRole('progressbar')).toBeTruthy();
+    expect(openExternalUrl).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveInstall(true);
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('dialog', { name: 'New APK Update Available' })).toBeNull();
+
+    // Test fallback to browser download URL if native installer fails/is unavailable
+    cleanup();
+    render(
+      <NotepadProvider nativePlatformOverride={mockPlatform}>
+        <TestShell />
+        <ApkUpdatePopup ready={true} />
+      </NotepadProvider>,
+    );
+    const fallbackDialog = await screen.findByRole('dialog', { name: 'New APK Update Available' });
+    fireEvent.click(within(fallbackDialog).getByRole('button', { name: 'Update Now' }));
     expect(openExternalUrl).toHaveBeenCalledWith(
       'https://github.com/Sampath-kmr/Notepad_App/releases/download/v1.5/NotePad-Studio.apk',
     );

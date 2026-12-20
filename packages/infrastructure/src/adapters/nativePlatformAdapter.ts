@@ -1,7 +1,7 @@
 import { App as CapacitorApp } from '@capacitor/app';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { Share } from '@capacitor/share';
-import type { ApkUpdateInfo, NativePlatformPort } from '@notepad/application';
+import type { ApkDownloadProgress, ApkUpdateInfo, NativePlatformPort } from '@notepad/application';
 import {
   ANDROID_APK_LATEST_DOWNLOAD_URL,
   GITHUB_RELEASES_API_URL,
@@ -24,10 +24,21 @@ interface GitHubReleasePayload {
   assets?: GitHubReleaseAssetPayload[];
 }
 
+export interface ApkUpdaterPlugin {
+  downloadAndInstall(options: { url: string }): Promise<{ started: boolean }>;
+  addListener(
+    eventName: 'downloadProgress',
+    listenerFunc: (event: ApkDownloadProgress) => void,
+  ): Promise<PluginListenerHandle>;
+}
+
+const ApkUpdater = registerPlugin<ApkUpdaterPlugin>('ApkUpdater');
+
 export interface CapacitorNativePlatformOptions {
   isNativeAndroidOverride?: () => boolean;
   fetchFn?: typeof fetch;
   timeoutMs?: number;
+  apkUpdaterOverride?: ApkUpdaterPlugin;
 }
 
 const DEFAULT_UPDATE_TIMEOUT_MS = 4500;
@@ -36,11 +47,13 @@ export class CapacitorNativePlatformAdapter implements NativePlatformPort {
   private readonly isNativeAndroidOverride?: () => boolean;
   private readonly fetchFn?: typeof fetch;
   private readonly timeoutMs: number;
+  private readonly apkUpdaterOverride?: ApkUpdaterPlugin;
 
   constructor(options: CapacitorNativePlatformOptions = {}) {
     this.isNativeAndroidOverride = options.isNativeAndroidOverride;
     this.fetchFn = options.fetchFn;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_UPDATE_TIMEOUT_MS;
+    this.apkUpdaterOverride = options.apkUpdaterOverride;
   }
 
   isNativeAndroid(): boolean {
@@ -126,6 +139,40 @@ export class CapacitorNativePlatformAdapter implements NativePlatformPort {
       document.body.appendChild(anchor);
       anchor.click();
       document.body.removeChild(anchor);
+    }
+  }
+
+  async downloadAndInstallApk(
+    url: string,
+    onProgress?: (progress: ApkDownloadProgress) => void,
+  ): Promise<boolean> {
+    if (!this.isNativeAndroid() || !/^https:\/\//i.test(url)) {
+      return false;
+    }
+
+    const plugin = this.apkUpdaterOverride ?? (Capacitor.isPluginAvailable('ApkUpdater') ? ApkUpdater : null);
+    if (!plugin) {
+      return false;
+    }
+
+    let listenerHandle: PluginListenerHandle | null = null;
+    try {
+      if (onProgress) {
+        listenerHandle = await plugin.addListener('downloadProgress', (event) => {
+          onProgress({
+            progress: typeof event.progress === 'number' ? event.progress : null,
+            status: event.status === 'installing' ? 'installing' : 'downloading',
+          });
+        });
+      }
+      const result = await plugin.downloadAndInstall({ url });
+      return result?.started !== false;
+    } catch {
+      return false;
+    } finally {
+      if (listenerHandle) {
+        await listenerHandle.remove().catch(() => {});
+      }
     }
   }
 
