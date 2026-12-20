@@ -60,13 +60,39 @@ jobs:
       - name: Build web bundle and sync Capacitor Android
         run: pnpm android:sync
 
-      - name: Prepare optional CI signing keystore
+      - name: Prepare APK version metadata and optional CI signing
+        id: apk_meta
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > /tmp/notepad-signing.keystore
+          VERSION=$(node -e "const fs=require('fs');const m=fs.readFileSync('packages/shared/src/constants/index.ts','utf8').match(/CURRENT_APP_VERSION = '([^']+)'/);console.log(m?m[1]:'1.0')")
+          VERSION_CODE=$(node -e "const [maj,min]=process.argv[1].split('.').map(Number);console.log((Number.isFinite(maj)&&Number.isFinite(min))?(maj*100+min):1)" "$VERSION")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "ANDROID_VERSION_NAME=$VERSION" >> "$GITHUB_ENV"
+          echo "ANDROID_VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+
+          node -e "
+            const fs = require('fs');
+            const src = fs.readFileSync('packages/shared/src/constants/index.ts', 'utf8');
+            const ver = process.argv[1];
+            const blockMatch = src.match(new RegExp(\"version:\\\\s*'\" + ver.replace(/\\./g, '\\\\.') + \"'[\\\\s\\\\S]*?highlights:\\\\s*\\\\[([\\\\s\\\\S]*?)\\\\]\"));
+            const bullets = blockMatch
+              ? [...blockMatch[1].matchAll(/'((?:\\\\'|[^'])*)'/g)].map(m => '- ' + m[1].replace(/\\\\'/g, \"'\"))
+              : [];
+            const notes = bullets.length
+              ? bullets.join('\n')
+              : '- Latest NotePad Studio v' + ver + ' improvements and fixes';
+            fs.writeFileSync('/tmp/release-notes.md', notes + '\n');
+          " "$VERSION"
+
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > /tmp/notepad-signing.keystore
             echo "ANDROID_KEYSTORE_PATH=/tmp/notepad-signing.keystore" >> "$GITHUB_ENV"
+          else
+            echo "::warning::ANDROID_KEYSTORE_* secrets are not fully configured; building with ephemeral debug keystore (Android in-place updates require fixed keystore secrets)."
           fi
 
       - name: Build debug APK
@@ -80,24 +106,8 @@ jobs:
           ./gradlew assembleDebug --no-daemon
 
       - name: Prepare APK asset
-        id: apk_meta
         run: |
-          VERSION=$(node -e "const fs=require('fs');const m=fs.readFileSync('packages/shared/src/constants/index.ts','utf8').match(/CURRENT_APP_VERSION = '([^']+)'/);console.log(m?m[1]:'1.0')")
-          node -e "
-            const fs = require('fs');
-            const src = fs.readFileSync('packages/shared/src/constants/index.ts', 'utf8');
-            const ver = process.argv[1];
-            const blockMatch = src.match(new RegExp(\"version:\\\\s*'\" + ver.replace('.', '\\\\.') + \"'[\\\\s\\\\S]*?highlights:\\\\s*\\\\[([\\\\s\\\\S]*?)\\\\]\"));
-            const bullets = blockMatch
-              ? [...blockMatch[1].matchAll(/'((?:\\\\'|[^'])*)'/g)].map(m => '- ' + m[1].replace(/\\\\'/g, \"'\"))
-              : [];
-            const notes = bullets.length
-              ? bullets.join('\n')
-              : '- Latest NotePad Studio v' + ver + ' improvements and fixes';
-            fs.writeFileSync('/tmp/release-notes.md', notes + '\n');
-          " "$VERSION"
           cp apps/notepad-web/android/app/build/outputs/apk/debug/app-debug.apk NotePad-Studio.apk
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Upload workflow APK artifact
         uses: actions/upload-artifact@v4
