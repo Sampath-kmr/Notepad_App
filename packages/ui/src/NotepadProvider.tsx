@@ -93,6 +93,9 @@ interface NotepadContextValue {
   registerOverlayBackHandler: (handler: () => boolean) => () => void;
   refreshWorkspace: () => Promise<void>;
   apkUpdate: ApkUpdateInfo | null;
+  availableApkUpdate: ApkUpdateInfo | null;
+  apkUpdateManual: boolean;
+  openApkUpdatePopup: () => void;
   dismissApkUpdate: () => void;
   downloadApkUpdate: () => void;
 }
@@ -175,6 +178,8 @@ export interface NotepadProviderProps {
 export function NotepadProvider({ children, nativePlatformOverride }: NotepadProviderProps) {
   const [state, dispatch] = useReducer(notepadReducer, undefined, makeInitialState);
   const [apkUpdate, setApkUpdate] = useState<ApkUpdateInfo | null>(null);
+  const [availableApkUpdate, setAvailableApkUpdate] = useState<ApkUpdateInfo | null>(null);
+  const [apkUpdateManual, setApkUpdateManual] = useState(false);
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const overlayBackHandlersRef = useRef<Set<() => boolean>>(new Set());
@@ -228,8 +233,9 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
   useEffect(() => {
     let active = true;
     void nativePlatform.checkForApkUpdate(CURRENT_APP_VERSION).then((update) => {
-      if (!active || !update) return;
-      if (readDismissedApkVersion() === update.version) return;
+      if (!active) return;
+      setAvailableApkUpdate(update);
+      if (!update || readDismissedApkVersion() === update.version) return;
       setApkUpdate(update);
     });
     return () => {
@@ -332,9 +338,19 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
         settings: ws.settings ?? undefined,
       });
     }
-  }, [state.activeTabId, state.tabs, useCases]);
+    void nativePlatform.checkForApkUpdate(CURRENT_APP_VERSION).then((update) => {
+      setAvailableApkUpdate(update);
+    });
+  }, [nativePlatform, state.activeTabId, state.tabs, useCases]);
+
+  const openApkUpdatePopup = useCallback(() => {
+    if (!availableApkUpdate) return;
+    setApkUpdateManual(true);
+    setApkUpdate(availableApkUpdate);
+  }, [availableApkUpdate]);
 
   const dismissApkUpdate = useCallback(() => {
+    setApkUpdateManual(false);
     setApkUpdate((prev) => {
       if (prev) writeDismissedApkVersion(prev.version);
       return null;
@@ -342,11 +358,13 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
   }, []);
 
   const downloadApkUpdate = useCallback(() => {
-    if (!apkUpdate) return;
-    nativePlatform.openExternalUrl(apkUpdate.downloadUrl);
-    showToast(`Downloading NotePad Studio v${apkUpdate.version}...`);
+    const target = apkUpdate ?? availableApkUpdate;
+    if (!target) return;
+    nativePlatform.openExternalUrl(target.downloadUrl);
+    showToast(`Downloading NotePad Studio v${target.version}...`);
+    setApkUpdateManual(false);
     setApkUpdate(null);
-  }, [apkUpdate, nativePlatform, showToast]);
+  }, [apkUpdate, availableApkUpdate, nativePlatform, showToast]);
 
   const focusEditor = useCallback((selectionStart?: number, selectionEnd?: number) => {
     window.requestAnimationFrame(() => {
@@ -727,6 +745,9 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
       registerOverlayBackHandler,
       refreshWorkspace,
       apkUpdate,
+      availableApkUpdate,
+      apkUpdateManual,
+      openApkUpdatePopup,
       dismissApkUpdate,
       downloadApkUpdate,
     }),
@@ -775,6 +796,9 @@ export function NotepadProvider({ children, nativePlatformOverride }: NotepadPro
       registerOverlayBackHandler,
       refreshWorkspace,
       apkUpdate,
+      availableApkUpdate,
+      apkUpdateManual,
+      openApkUpdatePopup,
       dismissApkUpdate,
       downloadApkUpdate,
     ],
