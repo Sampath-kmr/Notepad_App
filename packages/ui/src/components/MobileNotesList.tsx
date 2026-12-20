@@ -417,33 +417,39 @@ export function MobileNotesList() {
             />
           </div>
           <div className="search-filter-row" role="group" aria-label="Filter notes">
-            <button
-              type="button"
-              className={`search-filter-chip ${!pinnedOnlyFilter && colorFilter === 'all' ? 'active' : ''}`}
-              onClick={() => {
-                setPinnedOnlyFilter(false);
-                setColorFilter('all');
-              }}
-            >
-              All
-            </button>
-            <button
-              type="button"
-              className={`search-filter-chip ${pinnedOnlyFilter ? 'active' : ''}`}
-              onClick={() => setPinnedOnlyFilter((prev) => !prev)}
-            >
-              Pinned
-            </button>
-            {(['yellow', 'pink', 'blue', 'green'] as FolderColor[]).map((c) => (
+            <div className="search-filter-pills">
               <button
-                key={c}
                 type="button"
-                className={`search-color-dot tone-${c} ${colorFilter === c ? 'active' : ''}`}
-                aria-label={`Filter ${c} notes`}
-                aria-pressed={colorFilter === c}
-                onClick={() => setColorFilter((prev) => (prev === c ? 'all' : c))}
-              />
-            ))}
+                className={`search-filter-chip ${!pinnedOnlyFilter && colorFilter === 'all' ? 'active' : ''}`}
+                onClick={() => {
+                  setPinnedOnlyFilter(false);
+                  setColorFilter('all');
+                }}
+              >
+                All
+              </button>
+              <button
+                type="button"
+                className={`search-filter-chip ${pinnedOnlyFilter ? 'active' : ''}`}
+                onClick={() => setPinnedOnlyFilter((prev) => !prev)}
+              >
+                <Pin size={11} strokeWidth={2.3} aria-hidden="true" />
+                <span>Pinned</span>
+              </button>
+            </div>
+
+            <div className="search-color-group" aria-label="Filter by note color">
+              {(['yellow', 'pink', 'blue', 'green'] as FolderColor[]).map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  className={`search-color-dot tone-${c} ${colorFilter === c ? 'active' : ''}`}
+                  aria-label={`Filter ${c} notes`}
+                  aria-pressed={colorFilter === c}
+                  onClick={() => setColorFilter((prev) => (prev === c ? 'all' : c))}
+                />
+              ))}
+            </div>
           </div>
         </div>
       </div>
