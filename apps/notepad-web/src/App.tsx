@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Minimize2 } from 'lucide-react';
 import {
   AppLaunchLoader,
+  ApkUpdatePopup,
   DocumentsSidebar,
   EditorCanvas,
   MenuBar,
@@ -22,6 +23,7 @@ import {
 function StudioShell() {
   const { state, setDrawerOpen, toggleZenMode } = useNotepad();
   const [welcomeVisible, setWelcomeVisible] = useState(false);
+  const [welcomeDismissed, setWelcomeDismissed] = useState(false);
 
   const handleLaunchFinish = useCallback(() => {
     setWelcomeVisible(true);
@@ -29,6 +31,7 @@ function StudioShell() {
 
   const handleWelcomeDismiss = useCallback(() => {
     setWelcomeVisible(false);
+    setWelcomeDismissed(true);
   }, []);
 
   // Keep bottom formatting dock anchored cleanly above mobile soft keyboard
@@ -102,6 +105,7 @@ function StudioShell() {
       <Modals />
       <AppLaunchLoader onFinish={handleLaunchFinish} />
       <WelcomeSlidePopup visible={welcomeVisible} durationMs={3000} onDismiss={handleWelcomeDismiss} />
+      <ApkUpdatePopup ready={welcomeDismissed} />
     </div>
   );
 }

@@ -356,6 +356,7 @@ export function MobileNotesList() {
                           {idx === 0 && <span className="notif-new-tag">New</span>}
                         </div>
                         <p className="notif-card-summary">{item.summary}</p>
+                        <p className="notif-whatsnew-label">What&apos;s new</p>
                         <ul className="notif-card-points">
                           {item.highlights.map((point) => (
                             <li key={point}>{point}</li>

@@ -11,7 +11,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import type { FontFamilyId } from '@notepad/shared';
+import { CURRENT_APP_VERSION, type FontFamilyId } from '@notepad/shared';
 import { useNotepad } from '../NotepadProvider';
 import { PullToRefresh } from './PullToRefresh';
 import { ThemeSelector } from './ThemeSelector';
@@ -357,7 +357,10 @@ export function MobileMeView() {
           </div>
         </div>
 
-        <p className="me-footer-note">Thank you for using this app</p>
+        <div className="me-footer">
+          <p className="me-footer-note">Thank you for using this app</p>
+          <p className="me-footer-version">Version {CURRENT_APP_VERSION}</p>
+        </div>
       </div>
 
       {editOpen && (

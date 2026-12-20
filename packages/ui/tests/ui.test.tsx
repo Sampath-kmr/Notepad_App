@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APP_UPDATES, CURRENT_APP_VERSION } from '@notepad/shared';
 import {
+  ApkUpdatePopup,
   DocumentsSidebar,
   EditorCanvas,
   MenuBar,
@@ -97,6 +98,7 @@ describe('@notepad/ui components', () => {
     expect(screen.queryByRole('heading', { name: 'Me' })).toBeNull();
     expect(screen.getByText('Offline SQLite')).toBeTruthy();
     expect(screen.getByText('Thank you for using this app')).toBeTruthy();
+    expect(screen.getByText(`Version ${CURRENT_APP_VERSION}`)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Obsidian Dark/i }));
     expect(document.documentElement.getAttribute('data-theme')).toBe('obsidian-dark');
   });
@@ -383,6 +385,7 @@ describe('@notepad/ui components', () => {
     const dialog = screen.getByRole('dialog', { name: 'App updates' });
     expect(within(dialog).getByText(`v${CURRENT_APP_VERSION}`)).toBeTruthy();
     expect(within(dialog).getByText(APP_UPDATES[0].title)).toBeTruthy();
+    expect(within(dialog).getAllByText("What's new").length).toBeGreaterThan(0);
     expect(bell.querySelector('.notif-badge-dot')).toBeNull();
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close notifications' }));
@@ -398,5 +401,78 @@ describe('@notepad/ui components', () => {
     await screen.findByLabelText('Open Notes Folders');
     const bellAfterReload = screen.getByRole('button', { name: /Notifications/i });
     expect(bellAfterReload.querySelector('.notif-badge-dot')).toBeNull();
+  });
+
+  it('shows Android APK update popup only when ready, opens download URL, and persists dismissal', async () => {
+    const openExternalUrl = vi.fn();
+    const mockPlatform = {
+      isNativeAndroid: () => true,
+      shareDocument: vi.fn().mockResolvedValue(true),
+      registerBackButton: () => () => {},
+      checkForApkUpdate: vi.fn().mockResolvedValue({
+        version: '1.5',
+        downloadUrl: 'https://github.com/Sampath-kmr/Notepad_App/releases/download/v1.5/NotePad-Studio.apk',
+        releaseUrl: 'https://github.com/Sampath-kmr/Notepad_App/releases/tag/v1.5',
+        notes: ['Smoother To-do button animation', 'Blue Profile footer text'],
+      }),
+      openExternalUrl,
+    };
+
+    const { rerender } = render(
+      <NotepadProvider nativePlatformOverride={mockPlatform}>
+        <TestShell />
+        <ApkUpdatePopup ready={false} />
+      </NotepadProvider>,
+    );
+
+    await screen.findByLabelText('Open Notes Folders');
+    expect(screen.queryByRole('dialog', { name: 'New APK Update Available' })).toBeNull();
+
+    rerender(
+      <NotepadProvider nativePlatformOverride={mockPlatform}>
+        <TestShell />
+        <ApkUpdatePopup ready={true} />
+      </NotepadProvider>,
+    );
+
+    const dialog = await screen.findByRole('dialog', { name: 'New APK Update Available' });
+    expect(within(dialog).getByText('v1.5')).toBeTruthy();
+    expect(within(dialog).getByText('Smoother To-do button animation')).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Download APK' }));
+    expect(openExternalUrl).toHaveBeenCalledWith(
+      'https://github.com/Sampath-kmr/Notepad_App/releases/download/v1.5/NotePad-Studio.apk',
+    );
+    expect(screen.queryByRole('dialog', { name: 'New APK Update Available' })).toBeNull();
+
+    // Test "Later" remembers dismissed version across remounts
+    cleanup();
+    vi.useFakeTimers();
+    render(
+      <NotepadProvider nativePlatformOverride={mockPlatform}>
+        <TestShell />
+        <ApkUpdatePopup ready={true} />
+      </NotepadProvider>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const dialogAgain = screen.getByRole('dialog', { name: 'New APK Update Available' });
+    fireEvent.click(within(dialogAgain).getByRole('button', { name: 'Later' }));
+    await act(async () => {
+      vi.advanceTimersByTime(250);
+    });
+    vi.useRealTimers();
+    expect(window.localStorage.getItem('notepad_dismissed_apk_version')).toBe('1.5');
+
+    cleanup();
+    render(
+      <NotepadProvider nativePlatformOverride={mockPlatform}>
+        <TestShell />
+        <ApkUpdatePopup ready={true} />
+      </NotepadProvider>,
+    );
+    await screen.findByLabelText('Open Notes Folders');
+    expect(screen.queryByRole('dialog', { name: 'New APK Update Available' })).toBeNull();
   });
 });

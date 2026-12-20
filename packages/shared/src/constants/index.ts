@@ -4,6 +4,10 @@ export const APP_NAME = 'NotePad Studio';
 export const APP_ID = 'com.notepadstudio.app';
 export const SQLITE_DB_NAME = 'notepad_studio.db';
 export const MAX_HISTORY_ENTRIES = 100;
+export const GITHUB_RELEASES_API_URL =
+  'https://api.github.com/repos/Sampath-kmr/Notepad_App/releases/latest';
+export const ANDROID_APK_LATEST_DOWNLOAD_URL =
+  'https://github.com/Sampath-kmr/Notepad_App/releases/latest/download/NotePad-Studio.apk';
 
 export interface AppUpdateNote {
   version: string;

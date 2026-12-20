@@ -60,7 +60,20 @@ jobs:
       - name: Build web bundle and sync Capacitor Android
         run: pnpm android:sync
 
+      - name: Prepare optional CI signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > /tmp/notepad-signing.keystore
+            echo "ANDROID_KEYSTORE_PATH=/tmp/notepad-signing.keystore" >> "$GITHUB_ENV"
+          fi
+
       - name: Build debug APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x apps/notepad-web/android/gradlew
           cd apps/notepad-web/android
@@ -70,6 +83,19 @@ jobs:
         id: apk_meta
         run: |
           VERSION=$(node -e "const fs=require('fs');const m=fs.readFileSync('packages/shared/src/constants/index.ts','utf8').match(/CURRENT_APP_VERSION = '([^']+)'/);console.log(m?m[1]:'1.0')")
+          node -e "
+            const fs = require('fs');
+            const src = fs.readFileSync('packages/shared/src/constants/index.ts', 'utf8');
+            const ver = process.argv[1];
+            const blockMatch = src.match(new RegExp(\"version:\\\\s*'\" + ver.replace('.', '\\\\.') + \"'[\\\\s\\\\S]*?highlights:\\\\s*\\\\[([\\\\s\\\\S]*?)\\\\]\"));
+            const bullets = blockMatch
+              ? [...blockMatch[1].matchAll(/'((?:\\\\'|[^'])*)'/g)].map(m => '- ' + m[1].replace(/\\\\'/g, \"'\"))
+              : [];
+            const notes = bullets.length
+              ? bullets.join('\n')
+              : '- Latest NotePad Studio v' + ver + ' improvements and fixes';
+            fs.writeFileSync('/tmp/release-notes.md', notes + '\n');
+          " "$VERSION"
           cp apps/notepad-web/android/app/build/outputs/apk/debug/app-debug.apk NotePad-Studio.apk
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
@@ -89,11 +115,11 @@ jobs:
             gh release upload "$TAG" NotePad-Studio.apk --clobber
             gh release edit "$TAG" --latest \
               --title "NotePad Studio v${VERSION}" \
-              --notes "Android APK build for Version ${VERSION} (${GITHUB_SHA::7})."
+              --notes-file /tmp/release-notes.md
           else
             gh release create "$TAG" NotePad-Studio.apk \
               --target "$GITHUB_SHA" \
               --title "NotePad Studio v${VERSION}" \
-              --notes "Android APK build for Version ${VERSION} (${GITHUB_SHA::7})." \
+              --notes-file /tmp/release-notes.md \
               --latest
           fi

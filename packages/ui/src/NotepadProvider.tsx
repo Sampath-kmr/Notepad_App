@@ -6,12 +6,15 @@ import React, {
   useMemo,
   useReducer,
   useRef,
+  useState,
 } from 'react';
 import {
   DocumentUseCases,
   notepadReducer,
   type ActiveModal,
+  type ApkUpdateInfo,
   type MobilePanel,
+  type NativePlatformPort,
   type NotepadState,
 } from '@notepad/application';
 import {
@@ -37,7 +40,12 @@ import {
   SessionStorageAdapter,
   SqliteDocumentRepository,
 } from '@notepad/infrastructure';
-import { getThemeMeta, type LineEnding, type MobileScreenRoute } from '@notepad/shared';
+import {
+  CURRENT_APP_VERSION,
+  getThemeMeta,
+  type LineEnding,
+  type MobileScreenRoute,
+} from '@notepad/shared';
 
 interface NotepadContextValue {
   state: NotepadState;
@@ -84,11 +92,31 @@ interface NotepadContextValue {
   focusEditor: (selectionStart?: number, selectionEnd?: number) => void;
   registerOverlayBackHandler: (handler: () => boolean) => () => void;
   refreshWorkspace: () => Promise<void>;
+  apkUpdate: ApkUpdateInfo | null;
+  dismissApkUpdate: () => void;
+  downloadApkUpdate: () => void;
 }
 
 const NotepadContext = createContext<NotepadContextValue | null>(null);
 
 const TODOS_KEY = 'todos_v1';
+const DISMISSED_APK_UPDATE_KEY = 'notepad_dismissed_apk_version';
+
+function readDismissedApkVersion(): string | null {
+  try {
+    return window.localStorage.getItem(DISMISSED_APK_UPDATE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeDismissedApkVersion(version: string): void {
+  try {
+    window.localStorage.setItem(DISMISSED_APK_UPDATE_KEY, version);
+  } catch {
+    // Ignore storage restriction errors
+  }
+}
 
 function loadInitialTodos(session: SessionStorageAdapter): TodoItem[] {
   const saved = session.getJSON<TodoItem[]>(TODOS_KEY);
@@ -139,8 +167,14 @@ function makeInitialState(): NotepadState {
   };
 }
 
-export function NotepadProvider({ children }: { children: React.ReactNode }) {
+export interface NotepadProviderProps {
+  children: React.ReactNode;
+  nativePlatformOverride?: NativePlatformPort;
+}
+
+export function NotepadProvider({ children, nativePlatformOverride }: NotepadProviderProps) {
   const [state, dispatch] = useReducer(notepadReducer, undefined, makeInitialState);
+  const [apkUpdate, setApkUpdate] = useState<ApkUpdateInfo | null>(null);
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const overlayBackHandlersRef = useRef<Set<() => boolean>>(new Set());
@@ -157,7 +191,10 @@ export function NotepadProvider({ children }: { children: React.ReactNode }) {
   const sessionAdapter = useMemo(() => new SessionStorageAdapter(), []);
   const prefsRepo = useMemo(() => new CapacitorPreferencesAdapter(), []);
   const fileService = useMemo(() => new CapacitorFileSystemService(), []);
-  const nativePlatform = useMemo(() => new CapacitorNativePlatformAdapter(), []);
+  const nativePlatform = useMemo(
+    () => nativePlatformOverride ?? new CapacitorNativePlatformAdapter(),
+    [nativePlatformOverride],
+  );
   const useCases = useMemo(
     () => new DocumentUseCases(docsRepo, prefsRepo, fileService),
     [docsRepo, fileService, prefsRepo],
@@ -187,6 +224,19 @@ export function NotepadProvider({ children }: { children: React.ReactNode }) {
     };
   }, [useCases]);
 
+  // Background check for newer Android APK releases (never blocks offline launch or web)
+  useEffect(() => {
+    let active = true;
+    void nativePlatform.checkForApkUpdate(CURRENT_APP_VERSION).then((update) => {
+      if (!active || !update) return;
+      if (readDismissedApkVersion() === update.version) return;
+      setApkUpdate(update);
+    });
+    return () => {
+      active = false;
+    };
+  }, [nativePlatform]);
+
   // Sync theme attribute & mobile theme-color meta
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', state.settings.theme);
@@ -194,6 +244,14 @@ export function NotepadProvider({ children }: { children: React.ReactNode }) {
     const el = document.querySelector('meta[name="theme-color"]');
     if (el) el.setAttribute('content', meta.statusBarColor);
   }, [state.settings.theme]);
+
+  // Tag root element with platform so Android status-bar safe padding applies cleanly
+  useEffect(() => {
+    document.documentElement.setAttribute(
+      'data-platform',
+      nativePlatform.isNativeAndroid() ? 'android' : 'web',
+    );
+  }, [nativePlatform]);
 
   // Persist active document to SQLite + preferences (debounced)
   useEffect(() => {
@@ -275,6 +333,20 @@ export function NotepadProvider({ children }: { children: React.ReactNode }) {
       });
     }
   }, [state.activeTabId, state.tabs, useCases]);
+
+  const dismissApkUpdate = useCallback(() => {
+    setApkUpdate((prev) => {
+      if (prev) writeDismissedApkVersion(prev.version);
+      return null;
+    });
+  }, []);
+
+  const downloadApkUpdate = useCallback(() => {
+    if (!apkUpdate) return;
+    nativePlatform.openExternalUrl(apkUpdate.downloadUrl);
+    showToast(`Downloading NotePad Studio v${apkUpdate.version}...`);
+    setApkUpdate(null);
+  }, [apkUpdate, nativePlatform, showToast]);
 
   const focusEditor = useCallback((selectionStart?: number, selectionEnd?: number) => {
     window.requestAnimationFrame(() => {
@@ -654,6 +726,9 @@ export function NotepadProvider({ children }: { children: React.ReactNode }) {
       focusEditor,
       registerOverlayBackHandler,
       refreshWorkspace,
+      apkUpdate,
+      dismissApkUpdate,
+      downloadApkUpdate,
     }),
     [
       state,
@@ -699,6 +774,9 @@ export function NotepadProvider({ children }: { children: React.ReactNode }) {
       focusEditor,
       registerOverlayBackHandler,
       refreshWorkspace,
+      apkUpdate,
+      dismissApkUpdate,
+      downloadApkUpdate,
     ],
   );
 
