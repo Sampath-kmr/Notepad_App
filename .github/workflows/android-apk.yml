@@ -88,7 +88,7 @@ jobs:
             fs.writeFileSync('/tmp/release-notes.md', notes + '\n');
           " "$VERSION"
 
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > /tmp/notepad-signing.keystore
             KS_BYTES=$(wc -c < /tmp/notepad-signing.keystore)
             echo "Decoded keystore bytes: $KS_BYTES"
@@ -96,7 +96,20 @@ jobs:
               echo "::error::Keystore verify failed (${KS_BYTES} bytes): ${KEYTOOL_OUT//$'\n'/ | }"
               exit 1
             fi
+            cp /tmp/notepad-signing.keystore /tmp/test-key.keystore
+            EFFECTIVE_KEY_PASS="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+            if ! keytool -keypasswd -keystore /tmp/test-key.keystore -alias "$ANDROID_KEY_ALIAS" -storepass "$ANDROID_KEYSTORE_PASSWORD" -keypass "$EFFECTIVE_KEY_PASS" -new "$EFFECTIVE_KEY_PASS" >/dev/null 2>&1; then
+              if keytool -keypasswd -keystore /tmp/test-key.keystore -alias "$ANDROID_KEY_ALIAS" -storepass "$ANDROID_KEYSTORE_PASSWORD" -keypass "$ANDROID_KEYSTORE_PASSWORD" -new "$ANDROID_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
+                EFFECTIVE_KEY_PASS="$ANDROID_KEYSTORE_PASSWORD"
+                echo "Resolved PKCS12 key password from ANDROID_KEYSTORE_PASSWORD."
+              else
+                echo "::error::ANDROID_KEY_PASSWORD did not decrypt key alias '$ANDROID_KEY_ALIAS'."
+                exit 1
+              fi
+            fi
+            rm -f /tmp/test-key.keystore
             echo "ANDROID_KEYSTORE_PATH=/tmp/notepad-signing.keystore" >> "$GITHUB_ENV"
+            echo "RESOLVED_KEY_PASSWORD=$EFFECTIVE_KEY_PASS" >> "$GITHUB_ENV"
           else
             echo "::warning::ANDROID_KEYSTORE_* secrets are not fully configured; building with ephemeral debug keystore (Android in-place updates require fixed keystore secrets)."
           fi
@@ -105,7 +118,7 @@ jobs:
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ env.RESOLVED_KEY_PASSWORD }}
         run: |
           mkdir -p "$HOME/.gradle/init.d"
           cat <<'EOF' > "$HOME/.gradle/init.d/maven-mirror.gradle"
