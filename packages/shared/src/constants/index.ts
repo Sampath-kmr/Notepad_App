@@ -21,9 +21,17 @@ export interface AppUpdateNote {
  * and prepend the matching release note entry to APP_UPDATES so the unread red dot
  * notifies users once per deployment until clicked.
  */
-export const CURRENT_APP_VERSION = '2.0';
+export const CURRENT_APP_VERSION = '2.1';
 
 export const APP_UPDATES: AppUpdateNote[] = [
+  {
+    version: '2.1',
+    title: 'New Update · Version 2.1',
+    summary: 'Replace default Capacitor icon with custom NotePad Studio logo.',
+    highlights: [
+      'Replace default Capacitor icon with custom NotePad Studio logo',
+    ],
+  },
   {
     version: '2.0',
     title: 'New Update · Version 2.0',
@@ -107,17 +115,6 @@ export const APP_UPDATES: AppUpdateNote[] = [
     summary: 'Open release PR when main branch protection blocks direct push.',
     highlights: [
       'Open release PR when main branch protection blocks direct push',
-    ],
-  },
-  {
-    version: '1.1',
-    title: 'New Update · Version 1.1',
-    summary: 'Smoother animations, quick swipe refresh, and updated mobile controls.',
-    highlights: [
-      'Notes entry splash and 3s Welcome back notification',
-      'Swipe down on Notes, To-do, or Me to refresh',
-      'Editable profile name and centered action hierarchy',
-      'Note card pinning and To-do confirmation popups',
     ],
   },
 ];
